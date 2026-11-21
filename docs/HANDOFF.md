@@ -7,7 +7,7 @@
 - **Windows (CHG-008)** — test/typecheck/dev ผ่านบน Windows; installer `npm run dist:win` build ได้ (CHG-009)
 - **ถ่ายใหม่ CAM-5 (CHG-009, DEC-017)** — หน้า Review มีปุ่ม "ถ่ายใหม่ (เหลือ N)" / "ใช้รูปนี้" — ทดสอบในแอปแล้ว
 - **ไดรเวอร์ digiCamControl (CHG-009, DEC-016)** — ตั้ง shutter/F/ISO/WB จาก config — **ยังไม่ได้ทดสอบกับกล้องจริง** (docs/DIGICAM-SETUP.md)
-- **server ตรวจการจ่ายเงิน (CHG-010, DEC-018/019)** — `server/` (Cloudflare Workers + D1) + provider `server` ในตู้ — ทดสอบครบวงจรกับ Omise จำลองแล้ว; **ยังไม่ได้ deploy / ยังไม่มีบัญชี Cloudflare และ Omise**
+- **server ตรวจการจ่ายเงิน (CHG-010, DEC-018/019)** — `server/` (Cloudflare Workers + D1) + provider `server` ในตู้ — ทดสอบครบวงจรกับ Omise จำลองแล้ว; **deploy แล้ว (CHG-011) ที่ https://photobooth-payments.photobooth-payments.workers.dev — ยังไม่มีบัญชี Omise**
 - PRD v1.6, DEC-001..019
 - Business rules (PRD หัวข้อ 4) ยังเป็นร่างเสนอ BR-01..07 — ยังไม่ล็อก 🔒 (โค้ดทำตามร่างไว้แล้ว: BR-01, BR-02, BR-05, BR-06)
 - เครื่องพัฒนา Windows ตอนนี้: `app/config/local.json` = `{ "camera": { "driver": "webcam" } }` (User: "ตอนนี้เชื่อมต่อเป็นโหมด webcam ก่อน"); `%APPDATA%\photobooth\local.json` ตั้ง templatesDir สำหรับทดสอบ installer
@@ -44,6 +44,7 @@ npm run dev         # เปิดแอป
 - ปริ้นเตอร์จำลองคัดลอกไฟล์ตามจำนวนใบไปที่ `.../photobooth/mock-printer/`
 
 ## ทำเสร็จรอบล่าสุด
+- CHG-011: deploy server ขึ้น Cloudflare (D1 APAC, cron), ลงทะเบียนตู้ `dev-laptop` — health แจ้งขาด Omise key/webhook secret ตามคาด
 - CHG-010: server ตรวจการจ่ายเงิน — server test 25/25, ตู้ 128/128, ครบวงจรบนเครื่อง (webhook 0.45 วินาที, webhook หาย 1.3 วินาที, จ่ายหลังยกเลิก → รอชดเชย, server ล่ม → ไม่ให้จ่าย)
 - CHG-009: ถ่ายใหม่ (CAM-5), ไดรเวอร์ `digicam` ตั้ง shutter/F/ISO (CAM-1), แก้ ISS-007 (webcam หลุดแล้วถ่ายไม่ได้), ทดสอบ installer — test 114/114; พบ ISS-005 (installer ต้องตั้ง templatesDir), ISS-006 (local.json ผิดรูปแบบ → dialog error) — ยังเปิดอยู่
 - CHG-008: ตั้งเครื่อง Windows — ISS-002 เกิดซ้ำ (แก้แบบเดิม), แก้ test ที่เขียน path `/` ตายตัว (ISS-004) → 98/98, รันแอปครบ flow kiosk ได้ไฟล์พิมพ์ 2400×3600
@@ -65,7 +66,7 @@ npm run dev         # เปิดแอป
 6. QR จ่ายเงิน / QR ดาวน์โหลด เป็นกล่องจำลอง — QR จริงต้องเพิ่ม library สร้าง QR (เสนอใน M2/M3)
 
 ## งานค้าง (เรียงตามความสำคัญ)
-00. **User สมัคร Cloudflare + Omise (ขอเปิด PromptPay) แล้วทำตาม docs/SERVER-SETUP.md ข้อ ข.** — จากนั้นทดสอบด้วย Omise test mode ("Mark as Successful") และตรวจ: รูป QR จาก `download_uri` ใช้ได้จริง, ลายเซ็น webhook จริงผ่าน
+00. **User สมัคร Omise (ขอเปิด PromptPay)** → ตั้ง webhook `https://photobooth-payments.photobooth-payments.workers.dev/webhooks/omise` → `npx wrangler secret put OMISE_SECRET_KEY` และ `OMISE_WEBHOOK_SECRET` (User พิมพ์เอง) → เปลี่ยน `payment.provider` เป็น `"server"` ใน local.json (Cloudflare ทำเสร็จแล้ว — CHG-011) — จากนั้นทดสอบด้วย Omise test mode ("Mark as Successful") และตรวจ: รูป QR จาก `download_uri` ใช้ได้จริง, ลายเซ็น webhook จริงผ่าน
 0. **ทดสอบ digiCamControl กับกล้องจริง** ตาม docs/DIGICAM-SETUP.md — ส่ง log `camera.ready` (มี `exposure`) และผลการถ่าย; ตรวจว่า live view ขึ้นไหม และรูปแบบค่าที่ `?slc=list` ส่งกลับ
 1. ทดสอบ W2 (EOS 70D + EOS Webcam Utility) ตาม docs/WEBCAM-SETUP.md
 2. ISS-005 / ISS-006 — User เลือกวิธีแก้ (รวม Templates ใน installer หรือเขียนคู่มือ; ดัก config ผิดแล้วแสดงหน้าจอแทน dialog)

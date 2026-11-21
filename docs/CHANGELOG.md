@@ -2,6 +2,19 @@
 
 > รายการใหม่อยู่บนสุด (RULES หัวข้อ 11)
 
+### CHG-011 | 2026-11-21 | Deploy server ระบบจ่ายเงินขึ้น Cloudflare (ยังไม่มี Omise key)
+- คำขอ: "ทำให้เลยได้มั้ย" → User สมัคร Cloudflare + กด Allow ให้ `wrangler login` → "Deploy เลย"
+- อ้างอิง: DEC-018, CHG-010
+- สิ่งที่ทำ:
+  - `npx wrangler d1 create photobooth` (APAC) → `server/wrangler.jsonc` ใส่ `database_id` จริง
+  - `wrangler d1 migrations apply photobooth --remote` (0001_init.sql)
+  - `wrangler deploy` → https://photobooth-payments.photobooth-payments.workers.dev (subdomain workers.dev ตั้งอัตโนมัติ = `photobooth-payments`), cron ทุก 1 นาที
+  - ลงทะเบียนตู้ `dev-laptop` (`add-booth.mjs --remote`) → key อยู่ใน `app/config/local.json` ของเครื่องนี้เท่านั้น (ไม่ขึ้น git, ไม่แสดงในแชท); provider ยังเป็น `mock`
+- ไฟล์ที่แก้: `server/wrangler.jsonc`, `docs/SERVER-SETUP.md`, `docs/HANDOFF.md`
+- ทดสอบ (server จริง): ไม่มี key → 401 ✅; webhook ตอนยังไม่ตั้ง secret → `webhook_secret_not_set` ✅; key ของ `dev-laptop` → `/v1/prices` = 1:130 2:250 3:375 4:500 ✅; `/v1/health` = ok:false "OMISE_SECRET_KEY not set", "OMISE_WEBHOOK_SECRET not set" ✅ (ถูกต้องตามสถานะ)
+- ⏳ ยังไม่ได้ทดสอบ: การจ่ายเงินจริงผ่าน Omise (รอ User สมัคร Omise)
+- อนุมัติโดย: User
+
 ### CHG-010 | 2026-11-21 | server ตรวจการจ่ายเงิน (Cloudflare Workers) + ตู้ใช้ provider `server`
 - คำขอ: "ให้ทำระบบเช็คเรื่องการเงินให้ดีก่อนโดยเช็คกับทาง gateway ก่อน" → "แบบ A มี server" → Cloudflare Workers → "อนุมัติ"
 - อ้างอิง: DEC-018, DEC-019; PAY-1, PAY-2, PAY-3, PAY-7, PAY-8, ADM-7

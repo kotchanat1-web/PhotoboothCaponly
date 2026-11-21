@@ -48,6 +48,11 @@ npx wrangler dev --local --port 8787 --test-scheduled
 
 ---
 
+## สถานะ (2026-11-21)
+- ✅ Cloudflare: login แล้ว, D1 `photobooth` (APAC) สร้างแล้ว + migration แล้ว, deploy แล้วที่ **https://photobooth-payments.photobooth-payments.workers.dev**
+- ✅ ตู้ทดสอบ `dev-laptop` ลงทะเบียนแล้ว (key อยู่ใน `app/config/local.json` ของเครื่องพัฒนา)
+- ⏳ Omise: ยังไม่มีบัญชี → ข้อ ข.4, 6, 7 ยังไม่ได้ทำ — webhook URL สำหรับข้อ 6: `https://photobooth-payments.photobooth-payments.workers.dev/webhooks/omise`
+
 ## ข. ขึ้นใช้งานจริง (User ทำเอง — ห้ามส่ง key ในแชท)
 1. สมัคร Cloudflare (ฟรี) → ใน `server/`: `npx wrangler login`
 2. สร้างฐานข้อมูล: `npx wrangler d1 create photobooth` → คัดลอก `database_id` ไปแทน `00000000-…` ใน `server/wrangler.jsonc` (commit ได้ ไม่ใช่ความลับ)

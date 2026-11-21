@@ -11,8 +11,8 @@
     {
       "binding": "DB",
       "database_name": "photobooth",
-      // replace with the id printed by: npx wrangler d1 create photobooth
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      // created 2026-11-21 with: npx wrangler d1 create photobooth (APAC)
+      "database_id": "6862dfa2-6e4d-45ce-bd15-6cbab33bb8b2",
       "migrations_dir": "migrations"
     }
   ],
