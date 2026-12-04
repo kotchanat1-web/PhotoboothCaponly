@@ -12,7 +12,7 @@
 - **เว็บรับรูปของแขก (CHG-014, DEC-023)** — `gallery/` + อัปโหลดจากคอม + ป้าย QR — **ออนไลน์แล้ว (CHG-015)** ที่ https://photobooth-gallery.photobooth-payments.workers.dev, ลบรูปหลัง 30 วัน, รหัสอัปโหลดอยู่ใน local.json ของเครื่องนี้ (docs/GALLERY-SETUP.md) — docs/STUDIO-SETUP.md; **User ให้ทำโหมดนี้ก่อนเรื่องอื่น**
 - PRD v1.9, DEC-001..023
 - Business rules (PRD หัวข้อ 4) ยังเป็นร่างเสนอ BR-01..07 — ยังไม่ล็อก 🔒 (โค้ดทำตามร่างไว้แล้ว: BR-01, BR-02, BR-05, BR-06)
-- เครื่องพัฒนา Windows ตอนนี้: `app/config/local.json` = `{ "camera": { "driver": "webcam" } }` (User: "ตอนนี้เชื่อมต่อเป็นโหมด webcam ก่อน"); `%APPDATA%\photobooth\local.json` ตั้ง templatesDir สำหรับทดสอบ installer
+- เครื่องพัฒนา Windows ตอนนี้ (2026-12-04): `local.json` = โหมด `studio` งาน `demo`, โฟลเดอร์กล้อง `D:/EventPhotos/demo-camera`, รูปตัวอย่าง `D:/EventPhotos/demo-samples`; กลับโหมดตู้ = ลบ `"mode"`; เปิดโปรแกรมด้วย `start-photobooth.cmd`
 
 ## Repo
 - GitHub (**public**): https://github.com/kotchanat1-web/PhotoboothCaponly — branch `main`
