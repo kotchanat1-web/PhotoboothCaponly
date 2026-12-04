@@ -15,7 +15,7 @@
 ## สถานะ (2026-12-04)
 - ✅ ออนไลน์: **https://photobooth-gallery.photobooth-payments.workers.dev** · bucket `photobooth-gallery` · ลบหลัง 30 วัน · `UPLOAD_KEY` ตั้งแล้วและอยู่ใน `app/config/local.json` ของเครื่องพัฒนา
 - คอมหน้างานเครื่องอื่น: คัดลอกส่วน `studio.share` จาก local.json ของเครื่องนี้ไปใส่เอง (อย่าส่งทางแชท) — ถ้ารหัสหลุด ตั้ง `UPLOAD_KEY` ใหม่แล้วแก้ทุกเครื่อง
-- ⏳ ยังไม่ได้ลองกับมือถือจริง
+- ✅ User บันทึกรูปลงมือถือจริงได้แล้ว (ยังไม่ได้ยืนยันครบทั้ง iPhone / Android / LINE)
 
 ## เปิดใช้ครั้งแรก (ทำแล้ว — เก็บไว้อ้างอิง)
 1. **User**: Cloudflare dashboard → R2 → เปิดใช้งาน (ผ่าน checkout) — ฟรี 10 GB/เดือน ไม่คิดค่าส่งข้อมูลออก
