@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, net, protocol, session, shell, systemPrefe
 import { writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { StudioCommand, StudioState } from '../shared/studio'
+import type { ExposureKey, StudioCommand, StudioState } from '../shared/studio'
 import type { Snapshot, UiEvent } from '../shared/types'
 import { loadConfig } from './config'
 import type { CameraDriver, CameraStatus } from './drivers/camera'
@@ -21,6 +21,7 @@ import { RemoteServer } from './studio/remote'
 import { Share } from './studio/share'
 import { renderSign } from './studio/sign'
 import { Studio } from './studio/studio'
+import { Tether } from './studio/tether'
 import { loadTemplates } from './templates'
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'booth', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
@@ -160,6 +161,10 @@ async function main(): Promise<void> {
     }
   })
   win.webContents.on('context-menu', (e) => e.preventDefault()) // UI-1: no right-click
+  // tells a closed window, a crashed page and a frozen page apart afterwards (ISS-008)
+  win.on('close', () => logger.log('info', 'window.closed'))
+  win.webContents.on('render-process-gone', (_e, d) => logger.log('error', 'window.crashed', { reason: d.reason, exitCode: d.exitCode }))
+  win.on('unresponsive', () => logger.log('error', 'window.frozen'))
   rpc.attach(win.webContents)
 
   ipcMain.handle('app:mode', () => config.mode)
@@ -191,6 +196,10 @@ async function main(): Promise<void> {
       studio,
       logger
     })
+    const tether = new Tether({ exe: process.platform === 'win32' ? config.studio.digicamExe : '', folder: config.studio.inputDir, logger })
+    ipcMain.handle('studio:camera', () => tether.info)
+    ipcMain.handle('studio:camera-set', (_e, key: ExposureKey, value: string) => tether.setExposure(key, value))
+    ipcMain.handle('studio:camera-shoot', () => tether.shoot())
     ipcMain.handle('studio:share', () => share.info)
     ipcMain.handle('studio:set-hidden', (_e, queue: number, hidden: boolean) => share.setHidden(queue, hidden))
     ipcMain.handle('studio:save-sign', async () => {
@@ -205,11 +214,13 @@ async function main(): Promise<void> {
       studio.stop()
       remote.stop()
       share.stop()
+      tether.stop()
     })
     await remote.start()
     await load()
     studio.start()
     share.wake()
+    tether.start()
     return
   }
 

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { RemoteInfo, ShareInfo, StudioCommand, StudioResult, StudioState } from '../shared/studio'
+import type { CameraInfo, ExposureKey, RemoteInfo, ShareInfo, StudioCommand, StudioResult, StudioState } from '../shared/studio'
 import type { BoothMode, RpcMethod, Snapshot, UiEvent } from '../shared/types'
 
 type RpcHandler = () => Promise<unknown>
@@ -27,6 +27,10 @@ const api = {
     command: (cmd: StudioCommand): Promise<StudioResult> => ipcRenderer.invoke('studio:command', cmd),
     remote: (): Promise<RemoteInfo> => ipcRenderer.invoke('studio:remote'),
     resetPairing: (): Promise<void> => ipcRenderer.invoke('studio:reset-pairing'),
+    camera: (): Promise<CameraInfo> => ipcRenderer.invoke('studio:camera'),
+    /** both answer with an error text, or null when it worked */
+    setExposure: (key: ExposureKey, value: string): Promise<string | null> => ipcRenderer.invoke('studio:camera-set', key, value),
+    shoot: (): Promise<string | null> => ipcRenderer.invoke('studio:camera-shoot'),
     share: (): Promise<ShareInfo> => ipcRenderer.invoke('studio:share'),
     setHidden: (queue: number, hidden: boolean): Promise<void> => ipcRenderer.invoke('studio:set-hidden', queue, hidden),
     /** writes the QR sign and shows it in Explorer */

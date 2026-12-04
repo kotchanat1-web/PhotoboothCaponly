@@ -51,6 +51,7 @@
     "maxCopies": 10,
     "pollMs": 1000,
     "port": 8088,
+    "digicamExe": "C:/Program Files (x86)/digiCamControl/CameraControl.exe",
     "share": { "baseUrl": "", "key": "" }
   },
   "paths": { "sessionsDir": "", "logsDir": "", "templatesDir": "" },

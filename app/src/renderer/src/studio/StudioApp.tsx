@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  EXPOSURE,
   formatQueue,
   parseQueue,
   summarizeQueues,
+  type CameraInfo,
+  type ExposureKey,
   type JobStatus,
   type QueueSummary,
   type RemoteInfo,
@@ -31,6 +34,17 @@ const LINK: FrameLink = { run, online: true, thumb: (id) => `booth://studio/thum
 
 type View = 'shoot' | 'frame' | 'setup'
 
+function useCamera(): { camera: CameraInfo | null; reload: () => void } {
+  const [camera, setCamera] = useState<CameraInfo | null>(null)
+  const reload = useCallback(() => void window.booth.studio.camera().then(setCamera), [])
+  useEffect(() => {
+    reload()
+    const t = setInterval(reload, 2000)
+    return () => clearInterval(t)
+  }, [reload])
+  return { camera, reload }
+}
+
 function useShare(): { share: ShareInfo | null; reload: () => void } {
   const [share, setShare] = useState<ShareInfo | null>(null)
   const reload = useCallback(() => void window.booth.studio.share().then(setShare), [])
@@ -46,6 +60,7 @@ export function StudioApp() {
   const [s, setS] = useState<StudioState | null>(null)
   const [view, setView] = useState<View>('shoot')
   const { share, reload } = useShare()
+  const { camera, reload: reloadCamera } = useCamera()
   useEffect(() => {
     const off = window.booth.studio.onState(setS)
     void window.booth.studio.getState().then((first) => setS((cur) => cur ?? first))
@@ -71,10 +86,13 @@ export function StudioApp() {
         <span>รอพิมพ์ {open.reduce((n, j) => n + j.copies, 0)} ใบ</span>
         <button onClick={() => void run({ type: 'pause', paused: !s.printer.paused })}>{s.printer.paused ? 'พิมพ์ต่อ' : 'พักการพิมพ์'}</button>
       </header>
-      <Alerts s={s} share={share} />
+      <Alerts s={s} share={share} camera={camera} />
       {view === 'shoot' && (
         <div className="st-body">
-          <Shoot s={s} share={share} reload={reload} />
+          <div className="st-left">
+            {camera && camera.state !== 'off' && <Camera c={camera} reload={reloadCamera} />}
+            <Shoot s={s} share={share} reload={reload} />
+          </div>
           <Jobs s={s} />
         </div>
       )}
@@ -84,13 +102,15 @@ export function StudioApp() {
   )
 }
 
-function Alerts({ s, share }: { s: StudioState; share: ShareInfo | null }) {
+function Alerts({ s, share, camera }: { s: StudioState; share: ShareInfo | null; camera: CameraInfo | null }) {
   const list: string[] = []
   const loose = s.photos.filter((p) => p.queue === null).length
+  if (camera?.lost) list.push('กล้องหลุด ตรวจสาย USB และแบตเตอรี่ รูปที่ถ่ายระหว่างนี้ยังอยู่ใน SD card')
+  if (camera?.error) list.push(camera.error)
   if (s.ingest.error) list.push(s.ingest.error)
   if (s.ingest.rawSeen) list.push('พบไฟล์ RAW ในโฟลเดอร์กล้อง โปรแกรมใช้เฉพาะ JPEG ให้ตั้งกล้องเป็น JPEG หรือ RAW+JPEG')
   if (s.ingest.rejected.length) list.push(`เปิดรูปไม่ได้ ${s.ingest.rejected.length} ไฟล์: ${s.ingest.rejected.slice(-3).join(', ')} ให้ถ่ายใหม่`)
-  if (loose) list.push(`มี ${loose} รูปที่ถ่ายก่อนเปิดคิวแรก เลือก "ไม่มีคิว" แล้วย้ายไปคิวที่ถูก`)
+  if (loose) list.push(`มี ${loose} รูปที่ถ่ายก่อนเปิดคิวแรก เลือก "ไม่มีคิว" แล้วย้ายไปคิวที่ถูก หรือลบถ้าเป็นรูปทดสอบ`)
   if (!s.printer.ready) list.push(`ปริ้นเตอร์ไม่พร้อม: ${s.printer.error ?? ''} งานยังอยู่ในคิวและจะพิมพ์ต่อเอง`)
   if (share?.error) list.push(`${share.error} รูปค้างอยู่ ${share.pending} คิว จะส่งขึ้นเว็บเองเมื่อต่อได้ การถ่ายและพิมพ์ยังทำได้ปกติ`)
   if (s.printer.paused) list.push('พักการพิมพ์อยู่')
@@ -101,6 +121,55 @@ function Alerts({ s, share }: { s: StudioState; share: ShareInfo | null }) {
       {list.map((m) => (
         <div key={m}>{m}</div>
       ))}
+    </div>
+  )
+}
+
+const CAMERA_TEXT: Record<CameraInfo['state'], string> = {
+  off: '',
+  not_installed: 'ไม่พบ digiCamControl ติดตั้งก่อน หรือใช้โปรแกรมกล้องอื่นที่เซฟรูปลงโฟลเดอร์ของงาน',
+  starting: 'กำลังเปิดโปรแกรมกล้อง',
+  no_camera: 'ยังไม่พบกล้อง เสียบสาย USB แล้วเปิดกล้อง',
+  ready: '',
+  stuck: 'โปรแกรมกล้องไม่ตอบ ปิด digiCamControl แล้วโปรแกรมนี้จะเปิดให้ใหม่'
+}
+const EXPOSURE_LABEL: Record<ExposureKey, string> = { shutterspeed: 'Shutter', aperture: 'F', iso: 'ISO' }
+
+function Camera({ c, reload }: { c: CameraInfo; reload: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const act = async (job: Promise<string | null>) => {
+    setBusy(true)
+    setError(await job.catch(String))
+    setBusy(false)
+    reload()
+  }
+  return (
+    <div className="st-camera">
+      <span className={c.state === 'ready' ? 'st-ok' : 'st-pick'}>{c.state === 'ready' ? c.name : CAMERA_TEXT[c.state]}</span>
+      {c.state === 'ready' && (
+        <>
+          {EXPOSURE.map((k) => {
+            const e = c.exposure[k]
+            return (
+              e && (
+                <label key={k}>
+                  {EXPOSURE_LABEL[k]}
+                  <select disabled={busy} value={e.value} onChange={(ev) => void act(window.booth.studio.setExposure(k, ev.target.value))}>
+                    {(e.values.includes(e.value) ? e.values : [e.value, ...e.values]).map((v) => (
+                      <option key={v}>{v}</option>
+                    ))}
+                  </select>
+                </label>
+              )
+            )
+          })}
+          <button disabled={busy} onClick={() => void act(window.booth.studio.shoot())}>
+            ถ่ายจากคอม 1 รูป
+          </button>
+        </>
+      )}
+      {error && <span className="st-warn">{error}</span>}
     </div>
   )
 }
@@ -166,12 +235,22 @@ function QueuePhotos({ s, group, share, reload }: { s: StudioState; group: Queue
     <>
       <div className="st-bar">
         {picked.length === 0 ? (
-          <span>คลิกรูปที่อยู่ผิดคิวเพื่อย้าย</span>
+          <span>คลิกรูปเพื่อย้ายคิวหรือลบ</span>
         ) : (
           <>
             <span>ย้าย {picked.length} รูปไปคิว</span>
             <input autoFocus value={target} inputMode="numeric" onChange={(e) => setTarget(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void move()} />
             <button onClick={() => void move()}>ย้าย</button>
+            <button
+              onClick={() =>
+                void run({ type: 'deletePhotos', photoIds: picked }).then((r) => {
+                  setError(r.ok ? null : r.error)
+                  if (r.ok) setPicked([])
+                })
+              }
+            >
+              ลบ {picked.length} รูป
+            </button>
             <button onClick={() => setPicked([])}>ยกเลิก</button>
           </>
         )}

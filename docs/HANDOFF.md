@@ -10,7 +10,8 @@
 - **server ตรวจการจ่ายเงิน (CHG-010, DEC-018/019)** — `server/` (Cloudflare Workers + D1) + provider `server` ในตู้ — ทดสอบครบวงจรกับ Omise จำลองแล้ว; **deploy แล้ว (CHG-011) ที่ https://photobooth-payments.photobooth-payments.workers.dev — ยังไม่มีบัญชี Omise**
 - **โหมด studio (CHG-012, CHG-013, DEC-020..022)** — ช่างภาพกดคิวที่คอม → รูป DSLR เข้าคิว → ทีมงานเลือกกรอบบน iPad → คิวพิมพ์ (ปริ้นเตอร์ยังจำลอง)
 - **เว็บรับรูปของแขก (CHG-014, DEC-023)** — `gallery/` + อัปโหลดจากคอม + ป้าย QR — **ออนไลน์แล้ว (CHG-015)** ที่ https://photobooth-gallery.photobooth-payments.workers.dev, ลบรูปหลัง 30 วัน, รหัสอัปโหลดอยู่ใน local.json ของเครื่องนี้ (docs/GALLERY-SETUP.md) — docs/STUDIO-SETUP.md; **User ให้ทำโหมดนี้ก่อนเรื่องอื่น**
-- PRD v1.9, DEC-001..023
+- **คุมกล้องในโปรแกรม (CHG-017, DEC-024)** — เปิด/สั่ง digiCamControl เบื้องหลัง ใช้ได้ทั้ง Canon และ Nikon; **ยังไม่ได้ลองกับกล้องจริง**
+- PRD v1.10, DEC-001..024
 - Business rules (PRD หัวข้อ 4) ยังเป็นร่างเสนอ BR-01..07 — ยังไม่ล็อก 🔒 (โค้ดทำตามร่างไว้แล้ว: BR-01, BR-02, BR-05, BR-06)
 - เครื่องพัฒนา Windows ตอนนี้ (2026-12-04): `local.json` = โหมด `studio` งาน `demo`, โฟลเดอร์กล้อง `D:/EventPhotos/demo-camera`, รูปตัวอย่าง `D:/EventPhotos/demo-samples`; กลับโหมดตู้ = ลบ `"mode"`; เปิดโปรแกรมด้วย `start-photobooth.cmd`
 
@@ -24,7 +25,7 @@ git clone https://github.com/kotchanat1-web/PhotoboothCaponly.git
 cd PhotoboothCaponly\app
 npm install
 node node_modules/electron/install.js   # ISS-002
-npm test                                # 176/176 (CHG-014)
+npm test                                # 192/192 (CHG-017)
 npm run dev
 ```
 - ต้องติดตั้ง Node.js LTS (x64) และ Git for Windows ก่อน (เครื่องนี้: Node v22.23.2, npm 12.0.2)
@@ -46,6 +47,7 @@ npm run dev         # เปิดแอป
 - ปริ้นเตอร์จำลองคัดลอกไฟล์ตามจำนวนใบไปที่ `.../photobooth/mock-printer/`
 
 ## ทำเสร็จรอบล่าสุด
+- CHG-017: คุม digiCamControl จาก Photobooth, รูปเข้าคิวตามเวลากดชัตเตอร์, ลบรูปได้
 - CHG-015: deploy เว็บรับรูป + ทดสอบกับเว็บจริง
 - CHG-014: เว็บรับรูปด้วยเลขคิว — app 176/176, gallery 6/6, ครบวงจรกับ R2 จำลอง
 - CHG-013: กดคิวก่อนถ่าย + หน้าเลือกกรอบบน iPad ผ่าน Wi-Fi (PIN) — test 166/166, ลองครบวงจรในเบราว์เซอร์ขนาด iPad
@@ -72,6 +74,7 @@ npm run dev         # เปิดแอป
 6. QR จ่ายเงิน / QR ดาวน์โหลด เป็นกล่องจำลอง — QR จริงต้องเพิ่ม library สร้าง QR (เสนอใน M2/M3)
 
 ## งานค้าง (เรียงตามความสำคัญ)
+- **ต่อกล้องจริง (Canon/Nikon)**: ดู log `camera.state` ready, `camera.setting_fixed`, แล้วกดชัตเตอร์ที่ตัวกล้อง → `studio.photo_added`; ถ่ายรัว 5 รูปแล้วกดคิวถัดไปทันที → ต้องอยู่คิวเดิมครบ
 - **ลองกับ iPad จริง**: ต่อ Wi-Fi วงเดียวกับคอม เปิดที่อยู่ในหน้าตั้งค่า (ถ้าเปิดไม่ได้ ตรวจ Windows Firewall ของ Photobooth/Electron พอร์ต 8088)
 - **studio รอบ 2**: ไดรเวอร์พิมพ์ DNP DS-RX1 ผ่าน driver Windows (4×6, 2×6 ตัดครึ่ง — ต้องลองกับเครื่องจริง; เครื่องพัฒนาปิด Print Spooler อยู่), สถานะกระดาษ, timeout ถ้าปริ้นเตอร์ค้าง
 - **User ลองเว็บรับรูปด้วยมือถือจริง**: สแกน (กล้องมือถือและ LINE) → คิว 1 ของงาน `phone-test` → บันทึกรูปบน iPhone และ Android; ลองเสร็จแล้วลบคิวนี้ออกจากเว็บ (เปิด eventId `phone-test`) หรือปล่อยให้หมดอายุ 30 วัน
@@ -105,6 +108,7 @@ npm run dev         # เปิดแอป
 - โฟลเดอร์ `EDSDK/` (ไฟล์ .pas Delphi ลิขสิทธิ์ Canon ที่ User ได้มา ไม่มี DLL) อยู่ใน repo แต่ **ยังไม่ commit** — แนะนำไม่ใส่ git, รอ User ตัดสินใจ
 - เขียน path ไฟล์ด้วย `node:path` เสมอ ห้าม `/` ตายตัว (ISS-004) — ตอนนี้พัฒนาบนทั้ง Mac และ Windows
 - server: `server/` แยก package (vitest 5 + `@cloudflare/vitest-plugin`); `npm test` ใน server/ รันใน Workers runtime จำลอง; ทดสอบครบวงจรบนเครื่อง: `scripts/mock-omise.mjs` + `wrangler dev` (ขั้นตอนใน docs/SERVER-SETUP.md ข้อ ก.); `server/.dev.vars` และ D1 local (`server/.wrangler/`) อยู่บนเครื่องนี้ ไม่ขึ้น git — ตู้ทดสอบ `local1` ลงทะเบียนใน D1 local แล้ว (key ไม่ได้เก็บไว้ — ถ้าจะใช้อีก ให้ `add-booth` ใหม่)
+- studio กล้อง: `app/src/main/studio/tether.ts`; ทดสอบกับ digiCamControl จริงโดยไม่เปิดหน้าต่าง: bundle ด้วย `npx rolldown src/main/studio/tether.ts --platform node` แล้วสร้าง `new Tether({...})` ใน Node
 - studio iPad: `app/src/main/studio/remote.ts` เปิดหน้าเดียวกับ renderer (`main.tsx`: ไม่มี `window.booth` = iPad → `FrameApp`); หน้าเว็บเป็น http จึงใช้ `crypto.randomUUID` ไม่ได้
 - studio: `app/src/main/studio/studio.ts` (3 ลูปแยกกัน: ดึงรูป / ประกอบ / พิมพ์; state.json เขียนแบบ atomic), UI `app/src/renderer/src/studio/`; ถ่ายภาพหน้าจอผ่าน CDP ตอนหน้าต่างถูกบังจะได้รูปดำ (lazy image ไม่วาด) → เปิดด้วย `--disable-features=CalculateNativeWinOcclusion`
 - กล้อง digicam: `app/src/main/drivers/camera/digicam.ts` — คุยกับ digiCamControl web server (port 5513, `?slc=...`); API ตรวจจากซอร์สโค้ด master ไม่ใช่ tag 2.1.7; live view ผ่าน `booth://liveview/frame.jpg`

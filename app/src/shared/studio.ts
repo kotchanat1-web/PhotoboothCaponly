@@ -62,6 +62,8 @@ export type StudioCommand =
   /** back to an earlier group, e.g. they want one more shot */
   | { type: 'openQueue'; queue: number }
   | { type: 'movePhotos'; photoIds: string[]; queue: number }
+  /** test shots and bad shots; the file in the camera folder stays */
+  | { type: 'deletePhotos'; photoIds: string[] }
   | { type: 'setFrames'; frames: string[] }
   | { type: 'submit'; draftId: string; queue: string; templateId: string; photoIds: string[]; copies: number }
   | { type: 'preview'; templateId: string; photoIds: (string | null)[] }
@@ -123,6 +125,20 @@ export interface RemoteInfo {
   urls: string[]
   pin: string
   devices: number
+  error: string | null
+}
+
+export const EXPOSURE = ['shutterspeed', 'aperture', 'iso'] as const
+export type ExposureKey = (typeof EXPOSURE)[number]
+
+/** The camera behind digiCamControl (DEC-024). */
+export interface CameraInfo {
+  /** off = another program handles the camera; stuck = digiCamControl is open but does not answer */
+  state: 'off' | 'not_installed' | 'starting' | 'no_camera' | 'ready' | 'stuck'
+  name: string | null
+  exposure: Partial<Record<ExposureKey, { value: string; values: string[] }>>
+  /** it was connected before and is gone now */
+  lost: boolean
   error: string | null
 }
 

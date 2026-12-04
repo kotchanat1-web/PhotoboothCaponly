@@ -66,6 +66,8 @@ export interface BoothConfig {
     pollMs: number
     /** iPads / phones on the same Wi-Fi open http://<this PC>:<port> (DEC-022) */
     port: number
+    /** CameraControl.exe of digiCamControl, run in the background (DEC-024); "" = use another camera program */
+    digicamExe: string
     /** guest page (DEC-023): address of the gallery Worker + its UPLOAD_KEY; the key belongs in local.json only */
     share: { baseUrl: string; key: string }
   }

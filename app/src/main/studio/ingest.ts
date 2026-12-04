@@ -1,6 +1,61 @@
 import { readdir, stat } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 
+/** When the camera took the picture, by the camera's own clock (EXIF DateTimeOriginal); null if the file does not say. */
+export function exifTime(jpeg: Buffer): number | null {
+  try {
+    let p = 2
+    while (p + 4 <= jpeg.length && jpeg[p] === 0xff) {
+      const size = jpeg.readUInt16BE(p + 2)
+      if (jpeg[p + 1] === 0xe1 && jpeg.toString('latin1', p + 4, p + 10) === 'Exif\0\0') return fromTiff(jpeg.subarray(p + 10, p + 2 + size))
+      if (jpeg[p + 1] === 0xda) return null // picture data starts, no EXIF before it
+      p += 2 + size
+    }
+  } catch {
+    // damaged EXIF is as good as none
+  }
+  return null
+}
+
+function fromTiff(t: Buffer): number | null {
+  const le = t.toString('latin1', 0, 2) === 'II'
+  const u16 = (o: number) => (le ? t.readUInt16LE(o) : t.readUInt16BE(o))
+  const u32 = (o: number) => (le ? t.readUInt32LE(o) : t.readUInt32BE(o))
+  const find = (ifd: number, tag: number): number | null => {
+    for (let i = 0, n = u16(ifd); i < n; i++) if (u16(ifd + 2 + i * 12) === tag) return ifd + 2 + i * 12
+    return null
+  }
+  const exif = find(u32(4), 0x8769)
+  if (exif === null) return null
+  const ifd = u32(exif + 8)
+  const taken = find(ifd, 0x9003)
+  if (taken === null) return null
+  const m = /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(t.toString('latin1', u32(taken + 8), u32(taken + 8) + 19))
+  if (!m) return null
+  const [y, mo, d, h, mi, s] = m.slice(1).map(Number) as [number, number, number, number, number, number]
+  return new Date(y, mo - 1, d, h, mi, s).getTime()
+}
+
+/**
+ * Works out on the PC's clock when a photo was taken. Transferring a burst takes many seconds, so the last photos
+ * show up long after the shutter. The camera's clock may be wrong, but it is wrong by the same amount every time:
+ * the smallest "arrived minus taken" of recent photos is that difference plus the shortest transfer.
+ */
+export class ShotClock {
+  private gaps: number[] = []
+
+  shotAt(arrived: number, taken: number | null): number {
+    if (taken === null) return arrived
+    const gap = arrived - taken
+    // the camera's clock was set in the meantime → start learning again
+    if (this.gaps.length && Math.abs(gap - Math.min(...this.gaps)) > MAX_TRANSFER_MS) this.gaps = []
+    this.gaps.push(gap)
+    if (this.gaps.length > 40) this.gaps.shift()
+    return Math.min(arrived, taken + Math.min(...this.gaps))
+  }
+}
+const MAX_TRANSFER_MS = 120_000
+
 export interface FoundFile {
   path: string
   /** identity of this exact file content: relative path + size + mtime (a camera may reuse IMG_0001.JPG) */

@@ -8,7 +8,7 @@ import { composeLargePhotos, freeImages, renderTemplate, type PhotoSource } from
 import type { PrinterDriver } from '../drivers/printer'
 import type { Logger } from '../logger'
 import type { TemplateDef } from '../templates'
-import { FolderScanner, type FoundFile } from './ingest'
+import { exifTime, FolderScanner, ShotClock, type FoundFile } from './ingest'
 
 interface Persisted {
   version: 1
@@ -58,6 +58,7 @@ export class Studio {
   private known: Set<string>
   private attempts = new Map<string, number>()
   private scanner: FolderScanner
+  private clock = new ShotClock()
   private listeners: ((s: StudioState) => void)[] = []
   private ingest: StudioState['ingest'] = { ok: true, error: null, lastPhotoAt: null, rejected: [], rawSeen: false }
   private printerState: { ready: boolean; error: string | null } = { ready: true, error: null }
@@ -177,6 +178,13 @@ export class Studio {
           this.changed('studio.photos_moved', { photos: moved.map((p) => p.id), queue: cmd.queue })
           return { ok: true }
         }
+        case 'deletePhotos': {
+          const used = new Set(this.s.jobs.filter((j) => j.status !== 'cancelled').flatMap((j) => j.photoIds))
+          if (cmd.photoIds.some((id) => used.has(id))) return { ok: false, error: 'มีรูปที่สั่งพิมพ์ไปแล้ว ลบไม่ได้' }
+          this.s.photos = this.s.photos.filter((p) => !cmd.photoIds.includes(p.id))
+          this.changed('studio.photos_deleted', { photos: cmd.photoIds })
+          return { ok: true }
+        }
         case 'setFrames': {
           const frames = cmd.frames.filter((id) => this.template(id)?.visible)
           this.s.frames = [...new Set(frames)]
@@ -294,8 +302,9 @@ export class Studio {
     this.remember(f.key)
     this.s.nextPhoto++
     const addedAt = new Date().toISOString()
-    // the queue that was open when the file appeared, not now: the last shot may still be transferring when "next" is tapped
-    const queue = this.s.turns.filter((t) => t.at <= f.firstSeen).at(-1)?.queue ?? null
+    // the queue that was open when the shutter was pressed, not now: a burst may still be transferring when "next" is tapped
+    const shotAt = this.clock.shotAt(f.firstSeen, exifTime(bytes))
+    const queue = this.s.turns.filter((t) => t.at <= shotAt).at(-1)?.queue ?? null
     this.s.photos.push({ id, addedAt, name: basename(f.path), queue })
     this.ingest = { ...this.ingest, lastPhotoAt: addedAt }
     this.changed('studio.photo_added', { photo: id, file: basename(f.path), queue })
