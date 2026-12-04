@@ -13,7 +13,8 @@
 - **คุมกล้องในโปรแกรม (CHG-017, DEC-024)** — เปิด/สั่ง digiCamControl เบื้องหลัง ใช้ได้ทั้ง Canon และ Nikon; **ยังไม่ได้ลองกับกล้องจริง**
 - **ตัวติดตั้งไฟล์เดียว (CHG-018, DEC-025)** — docs/INSTALLER.md; ชุดพร้อมใช้อยู่ที่ `D:\AI Project\Photobooth-Installer\` (มี `local.json` ที่มีรหัส ห้ามแจก); **ยังไม่ได้ลองบนเครื่องใหม่จริง**
 - **ตู้ดูแลกล้องเอง + แจ้งเตือน LINE (CHG-019, DEC-026)** — โค้ดเสร็จ; **ยังไม่ได้ deploy server และตั้ง LINE** (docs/ALERTS-SETUP.md)
-- PRD v1.12, DEC-001..026
+- **ตัวคุมกล้องของเราเอง (CHG-021, DEC-027)** — แทน digiCamControl ได้ทั้งสองโหมด เปิดใช้ด้วย `studio.camera` / `camera.driver` = `"builtin"` (docs/CAMERA-BUILTIN.md); **ยังไม่ได้ลองกับกล้องจริง ค่าเริ่มต้นยังเป็น digiCamControl**
+- PRD v1.13, DEC-001..027
 - Business rules (PRD หัวข้อ 4) ยังเป็นร่างเสนอ BR-01..07 — ยังไม่ล็อก 🔒 (โค้ดทำตามร่างไว้แล้ว: BR-01, BR-02, BR-05, BR-06)
 - เครื่องพัฒนา Windows ตอนนี้ (2026-12-04): `local.json` = โหมด `studio` งาน `demo`, โฟลเดอร์กล้อง `D:/EventPhotos/demo-camera`, รูปตัวอย่าง `D:/EventPhotos/demo-samples`; กลับโหมดตู้ = ลบ `"mode"`; เปิดโปรแกรมด้วย `start-photobooth.cmd`
 
@@ -27,7 +28,8 @@ git clone https://github.com/kotchanat1-web/PhotoboothCaponly.git
 cd PhotoboothCaponly\app
 npm install
 node node_modules/electron/install.js   # ISS-002
-npm test                                # 208/208 (CHG-020)
+npm run build:camera                    # ต้องมี digiCamControl 2.1.7 ในเครื่องพัฒนา (CHG-021)
+npm test                                # 226/226 (CHG-021)
 npm run dev
 ```
 - ต้องติดตั้ง Node.js LTS (x64) และ Git for Windows ก่อน (เครื่องนี้: Node v22.23.2, npm 12.0.2)
@@ -49,6 +51,7 @@ npm run dev         # เปิดแอป
 - ปริ้นเตอร์จำลองคัดลอกไฟล์ตามจำนวนใบไปที่ `.../photobooth/mock-printer/`
 
 ## ทำเสร็จรอบล่าสุด
+- CHG-021: ตัวคุมกล้องในโปรแกรมเราเอง ทดสอบด้วยกล้องจำลองทั้งโหมด Event และตู้
 - CHG-020: ลองโหมดตู้กับ digiCamControl จริง (ไม่มีกล้อง) ผ่าน หลังแก้ ISS-009
 - CHG-019: ตู้เปิด/รีสตาร์ต digiCamControl เอง, ตรวจกล้องก่อน QR, กู้กล้องกลางรอบ, รายงาน server ทุกนาที
 - CHG-018: ตัวติดตั้งไฟล์เดียว รวม digiCamControl และกรอบ; ปิด ISS-005, ISS-006
@@ -80,7 +83,7 @@ npm run dev         # เปิดแอป
 
 ## งานค้าง (เรียงตามความสำคัญ)
 - **CHG-019**: deploy server (migration 0002 ก่อน), User ตั้ง LINE
-- **ISS-010**: ปิดพอร์ต 5513 จาก LAN ก่อนวางตู้จริง
+- **CHG-021**: ทดสอบ `builtin` กับกล้องจริงตามรายการใน docs/CAMERA-BUILTIN.md → ผ่านแล้วเปลี่ยนค่าเริ่มต้น และเอา digiCamControl ออกจากตัวติดตั้ง (ปิด ISS-010 ไปด้วย)
 - หน้าเว็บดูสถานะทุกตู้ (ADM dashboard, M4) — ข้อมูลอยู่ใน D1 `booth_status` แล้ว
 - **ต่อกล้องจริง (Canon/Nikon)**: ดู log `camera.state` ready, `camera.setting_fixed`, แล้วกดชัตเตอร์ที่ตัวกล้อง → `studio.photo_added`; ถ่ายรัว 5 รูปแล้วกดคิวถัดไปทันที → ต้องอยู่คิวเดิมครบ
 - **ลองกับ iPad จริง**: ต่อ Wi-Fi วงเดียวกับคอม เปิดที่อยู่ในหน้าตั้งค่า (ถ้าเปิดไม่ได้ ตรวจ Windows Firewall ของ Photobooth/Electron พอร์ต 8088)

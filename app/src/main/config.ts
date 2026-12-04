@@ -27,13 +27,15 @@ export interface BoothConfig {
   /** retries = automatic re-shoot after a failed capture; maxRetakes = customer "ถ่ายใหม่" per shot (CAM-5) */
   capture: { countdownSec: number; retries: number; maxRetakes: number; mirrorLiveView: boolean }
   camera: {
-    driver: 'mock' | 'webcam' | 'digicam'
+    /** builtin = our own camera program (DEC-027), digicam = digiCamControl (DEC-016) */
+    driver: 'mock' | 'webcam' | 'digicam' | 'builtin'
     /** mounting rotation in degrees (0/90/180/270), applied to webcam frames */
     rotation: number
     /** W1/W2 (DEC-015): deviceLabel = part of the camera name, e.g. "EOS Webcam Utility"; empty = first camera */
     webcam: { deviceLabel: string; idealWidth: number; idealHeight: number }
     powerCycle: { enabled: boolean; maxAttempts: number; offMs: number; bootMs: number }
-    /** DEC-016: DSLR via digiCamControl web server; exposure values "" = leave as set on the camera (CAM-1) */
+    /** DEC-016: DSLR via digiCamControl web server; exposure values "" = leave as set on the camera (CAM-1).
+     *  exposure and captureTimeoutMs also count for the driver "builtin" */
     digicam: {
       baseUrl: string
       captureTimeoutMs: number
@@ -70,6 +72,8 @@ export interface BoothConfig {
     pollMs: number
     /** iPads / phones on the same Wi-Fi open http://<this PC>:<port> (DEC-022) */
     port: number
+    /** who talks to the camera: digiCamControl (DEC-024) or our own camera program (DEC-027) */
+    camera: 'digicam' | 'builtin'
     /** CameraControl.exe of digiCamControl, run in the background (DEC-024); "" = use another camera program */
     digicamExe: string
     /** guest page (DEC-023): address of the gallery Worker + its UPLOAD_KEY; the key belongs in local.json only */
@@ -102,6 +106,7 @@ export function validateConfig(c: BoothConfig): string[] {
   if (c.mode === 'studio') {
     const s = c.studio
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(s.eventId)) errors.push('studio.eventId may only contain A-Z a-z 0-9 _ -')
+    if (s.camera !== 'digicam' && s.camera !== 'builtin') errors.push('studio.camera must be "digicam" or "builtin"')
     if (!s.inputDir) errors.push('studio.inputDir must be the folder where the camera software saves photos')
     if (!Number.isInteger(s.queueMax) || s.queueMax < 1 || s.queueMax > 999999) errors.push('studio.queueMax must be an integer 1-999999')
     if (!Number.isInteger(s.maxCopies) || s.maxCopies < 1) errors.push('studio.maxCopies must be an integer >= 1')
@@ -123,7 +128,7 @@ export function validateConfig(c: BoothConfig): string[] {
   for (const [k, v] of Object.entries(c.timeoutsSec)) {
     if (typeof v !== 'number' || !(v > 0)) errors.push(`timeoutsSec.${k} must be > 0`)
   }
-  if (!['mock', 'webcam', 'digicam'].includes(c.camera.driver)) errors.push('camera.driver must be "mock", "webcam" or "digicam"')
+  if (!['mock', 'webcam', 'digicam', 'builtin'].includes(c.camera.driver)) errors.push('camera.driver must be "mock", "webcam", "digicam" or "builtin"')
   if (!/^https?:\/\//.test(c.camera.digicam.baseUrl)) errors.push('camera.digicam.baseUrl must start with http:// or https://')
   if (!(c.camera.digicam.captureTimeoutMs > 0)) errors.push('camera.digicam.captureTimeoutMs must be > 0')
   for (const [k, v] of Object.entries(c.camera.digicam.exposure)) {

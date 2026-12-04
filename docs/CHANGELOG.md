@@ -2,6 +2,18 @@
 
 > รายการใหม่อยู่บนสุด (RULES หัวข้อ 11)
 
+### CHG-021 | 2026-12-05 | ตัวคุมกล้องในโปรแกรมเราเอง ไม่ต้องใช้ digiCamControl (0.3.0)
+- คำขอ: "เราสามารถจะเอาการทำงานของ digicamcontrol รุ่นนี้มาเป็นของเราเลยได้มั้ย โดยที่ไม่ต้องติดตั้งหรือ ใช้ร่วม" → "ทำเลย"
+- อ้างอิง: DEC-027, CAM-1, CAM-7, CAM-9
+- ไฟล์ที่สร้างใหม่: `app/camera/PhotoboothCamera.cs`, `app/scripts/build-camera.mjs`, `app/src/main/drivers/camera/cameraProgram.ts` + `builtin.ts`, `app/src/main/studio/builtinTether.ts`, `app/tests/cameraProgram.test.ts`, `docs/CAMERA-BUILTIN.md`
+- ไฟล์ที่แก้: `index.ts`, `config.ts` + `default.json` (`camera.driver: "builtin"`, `studio.camera`), `shared/studio.ts` + `StudioApp.tsx` (สถานะ "มีโปรแกรมกล้องอื่นเปิดอยู่"), `package.json` (`build:camera`, resources/camera, 0.3.0), `THIRD-PARTY.txt`, `tests/digicam.test.ts`, `tests/studio.test.ts`
+- ทดสอบ:
+  - 226/226 ✅ (+18), `tsc` ✅ — 18 ข้อใหม่ใช้ `PhotoboothCamera.exe` และไลบรารีกล้องตัวจริง จำลองเฉพาะตัวกล้อง: รูปขาดกลางทาง, โอนค้าง, โปรแกรมล้ม, ถอดสาย, ชื่อซ้ำ, RAW+JPEG, ภาพสด (ข้ามเองถ้ายังไม่ได้ `npm run build:camera`)
+  - โปรแกรมที่แพ็กแล้ว ทั้งโหมด Event และตู้ครบรอบ: ฆ่าตัวคุมกล้องกลางงาน/กลางรอบที่จ่ายแล้ว กลับมาเองและได้รูปครบ; ปิด Photobooth แล้วไม่เหลือ process ค้าง ✅
+  - ไม่มีกล้องจริง: เปิดได้ และบอกว่า digiCamControl เปิดอยู่ ✅
+  - ⏳ ยังไม่ได้ทดสอบ: กล้องจริงทุกยี่ห้อ (รายการใน docs/CAMERA-BUILTIN.md) จึงยังไม่เปลี่ยนค่าเริ่มต้น; ตัวติดตั้ง 0.3.0 สร้างได้แต่ยังไม่ได้ลองลง
+- อนุมัติโดย: User
+
 ### CHG-020 | 2026-12-05 | แก้โหมดตู้อ่านคำตอบ digiCamControl จริงไม่ได้ (ISS-009)
 - คำขอ: "ปิดแล้วลองเลย" (ลองโหมดตู้กับ digiCamControl จริง)
 - ไฟล์ที่แก้: `app/src/main/drivers/camera/digicam.ts` (`dccFetch`), `app/tests/digicamProgram.test.ts`

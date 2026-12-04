@@ -131,10 +131,11 @@ export interface RemoteInfo {
 export const EXPOSURE = ['shutterspeed', 'aperture', 'iso'] as const
 export type ExposureKey = (typeof EXPOSURE)[number]
 
-/** The camera behind digiCamControl (DEC-024). */
+/** The camera, through digiCamControl (DEC-024) or our own camera program (DEC-027). */
 export interface CameraInfo {
-  /** off = another program handles the camera; stuck = digiCamControl is open but does not answer */
-  state: 'off' | 'not_installed' | 'starting' | 'no_camera' | 'ready' | 'stuck'
+  /** off = another program handles the camera; stuck = digiCamControl is open but does not answer;
+   *  other_program = no camera seen, and another camera program is open that may be holding it */
+  state: 'off' | 'not_installed' | 'starting' | 'no_camera' | 'ready' | 'stuck' | 'other_program'
   name: string | null
   exposure: Partial<Record<ExposureKey, { value: string; values: string[] }>>
   /** it was connected before and is gone now */

@@ -142,9 +142,9 @@ describe('digiCamControl camera (DEC-016, CAM-1)', () => {
     for (const v of ['OK', '', 'Object reference not set to an instance of an object.']) expect(looksLikeShutter(v), v).toBe(false)
   })
 
-  it('config: driver digicam is valid; unknown driver / bad baseUrl rejected', () => {
+  it('config: drivers digicam and builtin are valid; unknown driver / bad baseUrl rejected', () => {
     expect(validateConfig(defaultConfig({ camera: { driver: 'digicam' } }))).toEqual([])
-    expect(validateConfig(defaultConfig({ camera: { driver: 'canon' } }))).toContain('camera.driver must be "mock", "webcam" or "digicam"')
+    expect(validateConfig(defaultConfig({ camera: { driver: 'canon' } }))).toContain('camera.driver must be "mock", "webcam", "digicam" or "builtin"')
     expect(validateConfig(defaultConfig({ camera: { digicam: { baseUrl: '127.0.0.1:5513' } } }))).toContain(
       'camera.digicam.baseUrl must start with http:// or https://'
     )

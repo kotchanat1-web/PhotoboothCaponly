@@ -1,6 +1,10 @@
 The Photobooth installer contains the unmodified installer of digiCamControl 2.1.7 (https://digicamcontrol.com).
 Its other licences are installed with it, in the folder "Licenses".
 
+The folder "resources\camera" contains PhotoboothCamera.exe (ours) and these unmodified libraries taken from digiCamControl 2.1.7:
+CameraControl.Devices.dll, Canon.Eos.Framework.dll, PortableDeviceLib.dll and the two Interop.PortableDevice files (licence below),
+EDSDK.dll and EdsImage.dll (EOS Digital SDK, Copyright Canon Inc.; they stay under Canon's own licence).
+
 digiCamControl - DSLR camera remote control open source software
 Copyright (C) 2019  Duka Istvan
 

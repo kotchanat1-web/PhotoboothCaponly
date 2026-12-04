@@ -6,6 +6,8 @@
 > ⏳ **ยังไม่ได้ทดสอบกับกล้องจริง** — ทดสอบแล้วเฉพาะ unit test (เซิร์ฟเวอร์จำลอง) และกรณี "ไม่ได้เปิด digiCamControl" ในแอปจริง
 > API อ้างอิงจากซอร์สโค้ด digiCamControl (`WebServerModule.cs`, `CommandLineProcessor.cs` บน GitHub branch master — อาจต่างจาก 2.1.7 เล็กน้อย)
 
+> ทางใหม่ที่ไม่ต้องติดตั้ง digiCamControl: docs/CAMERA-BUILTIN.md (DEC-027)
+
 ## 1. ติดตั้ง (ครั้งเดียว)
 1. ติดตั้ง **digiCamControl Stable 2.1.7** จาก digicamcontrol.com/download (ตัว "Virtual Webcam" ไม่ต้องลง)
 2. **ปิด EOS Webcam Utility** ถ้ามี — สองโปรแกรมใช้กล้องพร้อมกันไม่ได้ *(อนุมาน)*

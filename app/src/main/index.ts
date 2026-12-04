@@ -7,6 +7,8 @@ import type { ExposureKey, StudioCommand, StudioState } from '../shared/studio'
 import type { Snapshot, UiEvent } from '../shared/types'
 import { loadConfig, type BoothConfig } from './config'
 import type { CameraDriver, CameraStatus } from './drivers/camera'
+import { BuiltinCamera } from './drivers/camera/builtin'
+import { CameraProgram } from './drivers/camera/cameraProgram'
 import { DigicamCamera } from './drivers/camera/digicam'
 import { DigicamProgram } from './drivers/camera/digicamProgram'
 import { FrameCamera } from './drivers/camera/frameCamera'
@@ -20,6 +22,7 @@ import { BoothMachine } from './machine'
 import { Reporter, WatchedLogger } from './reporter'
 import { RendererRpc } from './rpc'
 import { FileSessionStore } from './session'
+import { BuiltinTether } from './studio/builtinTether'
 import { RemoteServer } from './studio/remote'
 import { Share } from './studio/share'
 import { renderSign } from './studio/sign'
@@ -81,6 +84,11 @@ const digicam =
       })
     : null
 
+// DEC-027: our own camera program, no digiCamControl needed (built by scripts/build-camera.mjs)
+const cameraExe = app.isPackaged ? join(process.resourcesPath, 'camera', 'PhotoboothCamera.exe') : join(app.getAppPath(), 'vendor', 'camera', 'PhotoboothCamera.exe')
+const cameraProgram = config.camera.driver === 'builtin' && config.mode !== 'studio' ? new CameraProgram({ exe: cameraExe, logger }) : null
+const builtin = cameraProgram ? new BuiltinCamera({ ...config.camera.digicam, program: cameraProgram }) : null
+
 function createPayment(): PaymentProvider {
   if (config.payment.provider !== 'server') return new MockPaymentProvider({ autoPaySec: config.payment.mock.autoPaySec })
   return new ServerPaymentProvider({
@@ -94,6 +102,7 @@ function createPayment(): PaymentProvider {
 
 function createMachine(payment: PaymentProvider, printer: MockPrinter): BoothMachine {
   const camera: CameraDriver =
+    builtin ??
     digicam ??
     new FrameCamera(
       config.camera.driver as 'mock' | 'webcam',
@@ -138,20 +147,27 @@ async function main(): Promise<void> {
     return
   }
   await app.whenReady()
-  logger.log('info', 'app.start', { version: app.getVersion(), mode: config.mode, camera: config.camera.driver })
+  logger.log('info', 'app.start', { version: app.getVersion(), mode: config.mode, camera: config.mode === 'studio' ? config.studio.camera : config.camera.driver })
 
   // booth://capture/<sessionId>/<NN.jpg>        → <sessions>/<sessionId>/captures/NN.jpg
   // booth://print/<sessionId>/<file.jpg>         → <sessions>/<sessionId>/<file.jpg>
   // booth://template/<templateId>/preview.png    → preview of a LOADED template (looked up, never a raw path)
   // booth://studio/thumb|photo|job|jobthumb/<id>.jpg → studio mode files, looked up by id (DEC-020)
-  // booth://liveview/frame.jpg                   → current digiCamControl live view frame (digicam driver only)
+  // booth://liveview/frame.jpg                   → current live view frame of the DSLR (drivers digicam and builtin)
   const studio = config.mode === 'studio' ? createStudio() : null
   protocol.handle('booth', (req) => {
     const u = new URL(req.url)
     const notFound = () => new Response('not found', { status: 404 })
     const parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent)
     if (u.host === 'liveview') {
-      if (!digicam || parts[0] !== 'frame.jpg') return notFound()
+      if (parts[0] !== 'frame.jpg') return notFound()
+      if (builtin) {
+        return builtin.frame().then(
+          (f) => new Response(new Uint8Array(f), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'no-store' } }),
+          () => notFound()
+        )
+      }
+      if (!digicam) return notFound()
       return net.fetch(digicam.liveViewUrl, { signal: AbortSignal.timeout(3000) }).catch(() => notFound())
     }
     if (u.host === 'studio') {
@@ -227,8 +243,9 @@ async function main(): Promise<void> {
       studio,
       logger
     })
-    if (process.platform === 'win32' && config.studio.digicamExe !== '') {
-      // digiCamControl is told to save here, so a new event needs no hand-made folder.
+    const ownCamera = config.studio.camera === 'builtin'
+    if (process.platform === 'win32' && (ownCamera || config.studio.digicamExe !== '')) {
+      // the camera part is told to save here, so a new event needs no hand-made folder.
       // With another camera program a missing folder stays an alert: it may be a typing mistake.
       try {
         mkdirSync(config.studio.inputDir, { recursive: true })
@@ -236,7 +253,9 @@ async function main(): Promise<void> {
         logger.log('error', 'studio.folder_create_failed', { dir: config.studio.inputDir, error: String(e) })
       }
     }
-    const tether = new Tether({ exe: process.platform === 'win32' ? config.studio.digicamExe : '', folder: config.studio.inputDir, logger })
+    const tether = ownCamera
+      ? new BuiltinTether({ exe: cameraExe, folder: resolve(config.studio.inputDir), logger })
+      : new Tether({ exe: process.platform === 'win32' ? config.studio.digicamExe : '', folder: config.studio.inputDir, logger })
     ipcMain.handle('studio:camera', () => tether.info)
     ipcMain.handle('studio:camera-set', (_e, key: ExposureKey, value: string) => tether.setExposure(key, value))
     ipcMain.handle('studio:camera-shoot', () => tether.shoot())
@@ -275,6 +294,10 @@ async function main(): Promise<void> {
   ipcMain.on('booth:event', (_e, ev: UiEvent) => machine.dispatch(ev))
 
   await load()
+  if (cameraProgram) {
+    cameraProgram.start()
+    app.on('before-quit', () => cameraProgram.stop())
+  }
   if (digicam?.opts.program) {
     digicam.watch()
     app.on('before-quit', () => digicam.stop())
@@ -289,6 +312,7 @@ async function main(): Promise<void> {
       version: app.getVersion(),
       state: () => machine.snapshot.state,
       checks: {
+        ...(builtin ? { CAMERA: async () => builtin.problem } : {}),
         ...(digicam?.opts.program ? { CAMERA: async () => digicam.problem } : {}),
         PRINTER: () => ready(printer.status(), 'ปริ้นเตอร์'),
         PAYMENT: () => ready(payment.health(), 'ระบบชำระเงิน')

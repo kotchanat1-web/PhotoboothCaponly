@@ -127,11 +127,12 @@ function Alerts({ s, share, camera }: { s: StudioState; share: ShareInfo | null;
 
 const CAMERA_TEXT: Record<CameraInfo['state'], string> = {
   off: '',
-  not_installed: 'ไม่พบ digiCamControl ติดตั้งก่อน หรือใช้โปรแกรมกล้องอื่นที่เซฟรูปลงโฟลเดอร์ของงาน',
+  not_installed: 'ไม่พบตัวคุมกล้อง ติดตั้ง Photobooth ใหม่ หรือใช้โปรแกรมกล้องอื่นที่เซฟรูปลงโฟลเดอร์ของงาน',
   starting: 'กำลังเปิดโปรแกรมกล้อง',
   no_camera: 'ยังไม่พบกล้อง เสียบสาย USB แล้วเปิดกล้อง',
   ready: '',
-  stuck: 'โปรแกรมกล้องไม่ตอบ ปิด digiCamControl แล้วโปรแกรมนี้จะเปิดให้ใหม่'
+  stuck: 'โปรแกรมกล้องไม่ตอบ ปิด digiCamControl แล้วโปรแกรมนี้จะเปิดให้ใหม่',
+  other_program: 'มีโปรแกรมกล้องอื่นเปิดอยู่และอาจแย่งกล้อง (digiCamControl, EOS Utility หรือ NX Tether) ปิดโปรแกรมนั้นก่อน'
 }
 const EXPOSURE_LABEL: Record<ExposureKey, string> = { shutterspeed: 'Shutter', aperture: 'F', iso: 'ISO' }
 

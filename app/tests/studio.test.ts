@@ -36,7 +36,7 @@ function open(r: ReturnType<typeof makeRoot>, over: Partial<StudioDeps> = {}) {
   const printer = new StubPrinter()
   const logger = new MemoryLogger()
   const studio = new Studio({
-    config: { eventId: 'e1', eventName: 'Test', inputDir: r.input, queueMax: 999, maxCopies: 10, pollMs: 1000, port: 8088, digicamExe: '', share: { baseUrl: '', key: '' } },
+    config: { eventId: 'e1', eventName: 'Test', inputDir: r.input, queueMax: 999, maxCopies: 10, pollMs: 1000, port: 8088, camera: 'digicam' as const, digicamExe: '', share: { baseUrl: '', key: '' } },
     eventDir: r.eventDir,
     templates: TEMPLATES,
     printer,

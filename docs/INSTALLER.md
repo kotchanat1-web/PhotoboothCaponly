@@ -1,6 +1,7 @@
 # ตัวติดตั้ง Photobooth (DEC-025)
 
 ไฟล์เดียว `Photobooth-Setup-<เวอร์ชัน>.exe` ลง Photobooth, กรอบทั้งหมดใน `Templates/` และ digiCamControl 2.1.7 (ข้ามถ้าเครื่องมีอยู่แล้ว) ไม่ต้องลง Node.js
+ตัวคุมกล้องของเราเอง (docs/CAMERA-BUILTIN.md) อยู่ในตัวติดตั้งด้วย เมื่อผ่านกล้องจริงแล้วจะเลิกแนบ digiCamControl
 
 ## ลงเครื่องใหม่ (Windows 10/11 x64)
 1. คัดลอก `Photobooth-Setup-….exe` กับ `local.json` ไว้ **โฟลเดอร์เดียวกัน** (เช่นใน USB drive)
@@ -24,7 +25,8 @@ Start menu → **Photobooth ตั้งค่า** (เปิด `%APPDATA%\pho
 ## สร้างตัวติดตั้ง
 1. วาง `digiCamControlsetup_2.1.7.0.exe` (ตัวเต็มจาก digicamcontrol.com) ใน `app/vendor/` — ไม่อยู่ใน git
    - SHA-256 ของไฟล์ที่ใช้: `E1F47E28C5073FE190A77353AF1496508CDCE48F7390F516C666AD1BA365AECF`
-2. `cd app` แล้ว `npm run dist:win` → `app/dist/Photobooth-Setup-<version>.exe`
+2. ติดตั้ง digiCamControl ตัวนั้นในเครื่องพัฒนา (ตัวคุมกล้องของเราคัดลอกไลบรารีจากที่นั่น, DEC-027)
+3. `cd app` แล้ว `npm run dist:win` → `app/dist/Photobooth-Setup-<version>.exe`
 
 ## ก่อนขายหรือแจกให้คนอื่น
-- digiCamControl อนุญาตให้แจกต่อพร้อมประกาศลิขสิทธิ์ (`THIRD-PARTY.txt`) แต่ภายในมี `EDSDK.dll` / `EdsImage.dll` ของ Canon — ต้องตรวจเงื่อนไขการแจกต่อของ Canon ก่อน *(อนุมาน: มีเงื่อนไขแยก)*
+- digiCamControl อนุญาตให้แจกต่อพร้อมประกาศลิขสิทธิ์ (`THIRD-PARTY.txt`) แต่ภายในมี (และใน `resources/camera`) `EDSDK.dll` / `EdsImage.dll` ของ Canon — ต้องตรวจเงื่อนไขการแจกต่อของ Canon ก่อน *(อนุมาน: มีเงื่อนไขแยก)*
