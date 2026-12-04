@@ -155,8 +155,8 @@ export class RemoteServer {
   }
 
   private async sendState(res: ServerResponse): Promise<void> {
-    const { eventName, currentQueue, lastQueue, frames, templates, photos, jobs, maxCopies, looks, edit } = this.d.studio.state
-    const state: FrameState = { eventName, currentQueue, lastQueue, frames, templates, photos, jobs, maxCopies, looks, edit }
+    const { eventId, eventName, currentQueue, lastQueue, frames, templates, photos, jobs, maxCopies, looks, edit } = this.d.studio.state
+    const state: FrameState = { eventId, eventName, currentQueue, lastQueue, frames, templates, photos, jobs, maxCopies, looks, edit }
     const body = await zip(JSON.stringify(state), { level: 1 })
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Encoding': 'gzip', 'Cache-Control': 'no-store' })
     res.end(body)

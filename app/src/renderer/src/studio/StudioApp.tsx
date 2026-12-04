@@ -18,6 +18,7 @@ import {
   type SwitchAction,
   type SwitchInfo
 } from '../../../shared/studio'
+import { Events } from './Events'
 import { FramePicker, type FrameLink } from './FramePicker'
 import './studio.css'
 
@@ -36,7 +37,7 @@ const STATUS: Record<JobStatus, string> = {
 const run = (cmd: StudioCommand) => window.booth.studio.command(cmd)
 const LINK: FrameLink = { run, online: true, thumb: (id) => `booth://studio/thumb/${id}.jpg`, frame: (t) => t.previewUrl }
 
-type View = 'shoot' | 'frame' | 'setup'
+type View = 'shoot' | 'frame' | 'events' | 'setup'
 
 function useCamera(): { camera: CameraInfo | null; reload: () => void } {
   const [camera, setCamera] = useState<CameraInfo | null>(null)
@@ -83,6 +84,7 @@ export function StudioApp() {
         <strong>{s.eventName}</strong>
         {tab('shoot', 'ถ่ายรูป')}
         {tab('frame', 'เลือกกรอบบนคอม')}
+        {tab('events', 'งาน')}
         {tab('setup', 'ตั้งค่า')}
         <span className="st-grow" />
         {s.printer.id === 'mock' && <span className="st-pick">โหมดทดสอบ: พิมพ์ลงไฟล์ ยังไม่ออกกระดาษ</span>}
@@ -101,6 +103,7 @@ export function StudioApp() {
         </div>
       )}
       {view === 'frame' && <FramePicker s={s} link={LINK} />}
+      {view === 'events' && <Events s={s} />}
       {view === 'setup' && <Setup s={s} share={share} />}
     </div>
   )

@@ -129,7 +129,7 @@ export function summarizeQueues(s: Pick<StudioState, 'photos' | 'jobs' | 'curren
 }
 
 /** What the iPad gets: enough to choose a frame, nothing about this PC. */
-export type FrameState = Pick<StudioState, 'eventName' | 'currentQueue' | 'lastQueue' | 'frames' | 'templates' | 'photos' | 'jobs' | 'maxCopies' | 'looks' | 'edit'>
+export type FrameState = Pick<StudioState, 'eventId' | 'eventName' | 'currentQueue' | 'lastQueue' | 'frames' | 'templates' | 'photos' | 'jobs' | 'maxCopies' | 'looks' | 'edit'>
 
 /** The only things an iPad may ask for. */
 export type FrameCommand = Extract<StudioCommand, { type: 'submit' | 'preview' }>
@@ -183,6 +183,21 @@ export interface SwitchInfo {
   switches: { channel: number; name: string; on: boolean | null; error: string | null; resetting: boolean }[]
 }
 export type SwitchAction = 'on' | 'off' | 'reset'
+
+/** An event on this PC (DEC-031). */
+export interface EventSummary {
+  id: string
+  name: string
+  createdAt: string
+  /** where the camera saves */
+  inputDir: string
+  current: boolean
+  queues: number
+  photos: number
+  prints: number
+}
+/** ok = the program starts again with that event; ask = staff must confirm (call again with sure = true) */
+export type EventSwitch = { ok: true } | { ok: false; error: string } | { ok: false; ask: string }
 
 /** The guest page (DEC-023), shown on the PC. */
 export interface ShareInfo {

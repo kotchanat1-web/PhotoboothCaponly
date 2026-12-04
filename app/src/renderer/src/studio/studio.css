@@ -105,3 +105,18 @@
 .studio .fp-edit button { min-height: 46px; padding: 8px 13px; }
 .fp-edit span, .st-looks span { color: var(--dim); }
 .st-looks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 14px; }
+
+/* PC: events */
+.st-newevent { display: grid; gap: 10px; }
+.st-newevent p { margin: 0; color: var(--dim); font-size: 14px; }
+.st-newevent label { display: grid; gap: 6px; }
+.studio .st-newevent input:not([type='checkbox']), .studio .st-rename input { width: 100%; font-size: 18px; }
+.studio .st-newevent .st-check { display: flex; align-items: center; gap: 10px; }
+.studio .st-check input { width: 20px; height: 20px; flex: none; accent-color: var(--pick); }
+.st-ask { margin-top: 14px; padding: 12px 14px; border-radius: 6px; background: #4a3a10; }
+.st-rename { display: flex; gap: 8px; max-width: 640px; }
+.st-rename button { flex: none; }
+.st-event { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.st-event > div { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.st-event strong { overflow-wrap: anywhere; }
+.st-event span { color: var(--dim); }

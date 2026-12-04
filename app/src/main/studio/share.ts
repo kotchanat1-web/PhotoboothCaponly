@@ -14,7 +14,8 @@ export interface ShareDeps {
   /** e.g. https://photobooth-gallery.<account>.workers.dev; empty = sharing is off */
   baseUrl: string
   key: string
-  eventName: string
+  /** read again for every list: an event can get another name */
+  readonly eventName: string
   stateFile: string
   studio: {
     readonly state: StudioState

@@ -42,6 +42,8 @@ export interface StudioDeps {
   /** absent = photos are printed as taken */
   editor?: PhotoEditor
   editDefaults?: EventEdit
+  /** frames and editing a new event begins with (DEC-031) */
+  start?: { frames: string[]; edit: EventEdit }
   compose?: (t: TemplateDef, photoPaths: string[], outPath: string, edit?: SlotEdit) => Promise<void>
   /** ms between attempts while the printer is not ready */
   printerRetryMs?: number
@@ -485,6 +487,11 @@ export class Studio {
     }
   }
 
+  /** The event was given another name. */
+  renamed(): void {
+    this.emitSoon()
+  }
+
   /** Another printer was chosen on the setup page. */
   async printerChanged(): Promise<void> {
     await this.checkPrinter()
@@ -582,7 +589,7 @@ export class Studio {
     }
     // never silently start an event over: numbering would restart and overwrite photos
     if (files.length > 0) throw new Error(`อ่านข้อมูลงานไม่ได้: ${this.stateFile}`)
-    return { version: 1, nextPhoto: 1, nextJob: 1, paused: false, lastQueue: 0, turns: [], frames: [], baselines: [], known: [], photos: [], jobs: [] }
+    return { version: 1, nextPhoto: 1, nextJob: 1, paused: false, lastQueue: 0, turns: [], frames: this.d.start?.frames.filter((id) => this.template(id)?.visible) ?? [], edit: this.d.start?.edit, baselines: [], known: [], photos: [], jobs: [] }
   }
 
   /** Atomic: power loss leaves either the old or the new file, plus the previous one as .bak. */

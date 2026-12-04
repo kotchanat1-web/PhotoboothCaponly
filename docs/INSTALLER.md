@@ -13,7 +13,9 @@
 3. โปรแกรมเปิดเอง; ถ้า Windows Firewall ถาม ให้อนุญาต Private (ใช้กับ iPad)
 
 ## เปลี่ยนงาน / แก้ค่า
-Start menu → **Photobooth ตั้งค่า** (เปิด `%APPDATA%\photobooth\local.json`) แก้ `eventId`, `eventName`, `inputDir` แล้วเปิดโปรแกรมใหม่ (docs/STUDIO-SETUP.md)
+เปลี่ยนงาน: หน้า **"งาน"** ในโปรแกรม (docs/STUDIO-SETUP.md) ไม่ต้องแก้ไฟล์
+
+ค่าอื่น: Start menu → **Photobooth ตั้งค่า** (เปิด `%APPDATA%\photobooth\local.json`) แก้แล้วเปิดโปรแกรมใหม่
 - path ใช้ `/`; พิมพ์ผิดรูปแบบ โปรแกรมจะบอกไฟล์และตำแหน่งที่ผิด
 - โฟลเดอร์ `inputDir` สร้างให้เอง เมื่อใช้ digiCamControl
 - เพิ่มกรอบโดยไม่ทำตัวติดตั้งใหม่: ตั้ง `"paths": { "templatesDir": "C:/.../Templates" }` (ใช้แทนชุดที่มากับตัวติดตั้งทั้งหมด)

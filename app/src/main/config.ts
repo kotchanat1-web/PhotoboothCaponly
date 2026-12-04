@@ -77,7 +77,10 @@ export interface BoothConfig {
   edit: { looks: string[]; smooth: PhotoEdit['smooth']; blemish: boolean; boothStep: boolean; looksDir: string }
   /** MODE-3 details pending User — prints per session in event mode (M1-2 Q2) */
   event: { printCopies: number }
-  /** mode "studio" (DEC-020): camera software saves JPEGs into inputDir; eventId = folder name of this event's data */
+  /**
+   * mode "studio" (DEC-020): camera software saves JPEGs into inputDir; eventId = folder name of this event's data.
+   * The three are only the first event: others are made on the screen and replace them at start (DEC-031).
+   */
   studio: {
     eventId: string
     eventName: string
@@ -123,7 +126,8 @@ export function validateConfig(c: BoothConfig): string[] {
     const s = c.studio
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(s.eventId)) errors.push('studio.eventId may only contain A-Z a-z 0-9 _ -')
     if (s.camera !== 'digicam' && s.camera !== 'builtin') errors.push('studio.camera must be "digicam" or "builtin"')
-    if (!s.inputDir) errors.push('studio.inputDir must be the folder where the camera software saves photos')
+    // with our own or digiCamControl's help the folder is made by itself, another program saves where it wants
+    if (!s.inputDir && s.camera === 'digicam' && s.digicamExe === '') errors.push('studio.inputDir must be the folder where the camera software saves photos')
     if (!Number.isInteger(s.queueMax) || s.queueMax < 1 || s.queueMax > 999999) errors.push('studio.queueMax must be an integer 1-999999')
     if (!Number.isInteger(s.maxCopies) || s.maxCopies < 1) errors.push('studio.maxCopies must be an integer >= 1')
     if (!Number.isInteger(s.port) || s.port < 1024 || s.port > 65535) errors.push('studio.port must be 1024-65535')

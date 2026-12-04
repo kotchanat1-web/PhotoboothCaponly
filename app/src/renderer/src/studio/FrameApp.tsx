@@ -71,7 +71,7 @@ export function FrameApp() {
 
   const link: FrameLink = {
     online,
-    thumb: (id) => `/media/thumb/${id}.jpg`,
+    thumb: (id) => `/media/thumb/${id}.jpg?e=${s.eventId}`,
     frame: (t) => (t.previewUrl ? `/media/template/${encodeURIComponent(t.id)}.png` : null),
     run: async (cmd: FrameCommand) => {
       const r = await request('/api/command', cmd)
@@ -86,7 +86,8 @@ export function FrameApp() {
           ขาดการเชื่อมต่อกับคอม กำลังต่อใหม่ ตรวจว่า iPad ต่อ Wi-Fi วงเดียวกับคอม
         </div>
       )}
-      <FramePicker s={s} link={link} />
+      {/* photo numbers start over in every event: nothing of the last one may stay on the screen */}
+      <FramePicker key={s.eventId} s={s} link={link} />
     </div>
   )
 }

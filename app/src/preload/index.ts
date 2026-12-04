@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { CameraInfo, ExposureKey, PrinterInfo, PrintSize, RemoteInfo, ShareInfo, SwitchAction, SwitchInfo, StudioCommand, StudioResult, StudioState } from '../shared/studio'
+import type { CameraInfo, EventSummary, EventSwitch, ExposureKey, PrinterInfo, PrintSize, RemoteInfo, ShareInfo, SwitchAction, SwitchInfo, StudioCommand, StudioResult, StudioState } from '../shared/studio'
 import type { BoothMode, RpcMethod, Snapshot, UiEvent } from '../shared/types'
 
 type RpcHandler = () => Promise<unknown>
@@ -39,6 +39,12 @@ const api = {
     switches: (): Promise<SwitchInfo> => ipcRenderer.invoke('studio:switches'),
     /** answers with an error text, or null when it worked; reset resolves when the power is back */
     setSwitch: (channel: number, action: SwitchAction): Promise<string | null> => ipcRenderer.invoke('studio:switch-set', channel, action),
+    events: (): Promise<EventSummary[]> => ipcRenderer.invoke('studio:events'),
+    createEvent: (name: string, sameSettings: boolean, sure: boolean): Promise<EventSwitch> => ipcRenderer.invoke('studio:event-create', name, sameSettings, sure),
+    openEvent: (id: string, sure: boolean): Promise<EventSwitch> => ipcRenderer.invoke('studio:event-open', id, sure),
+    /** answers with an error text, or null when it worked */
+    renameEvent: (name: string): Promise<string | null> => ipcRenderer.invoke('studio:event-rename', name),
+    showEventFolder: (): Promise<void> => ipcRenderer.invoke('studio:event-folder'),
     share: (): Promise<ShareInfo> => ipcRenderer.invoke('studio:share'),
     setHidden: (queue: number, hidden: boolean): Promise<void> => ipcRenderer.invoke('studio:set-hidden', queue, hidden),
     /** writes the QR sign and shows it in Explorer */

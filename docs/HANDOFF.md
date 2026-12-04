@@ -17,7 +17,8 @@
 - **พิมพ์ผ่าน Windows (CHG-022, DEC-028)** — เลือกปริ้นเตอร์ในหน้าตั้งค่าของโหมด studio (docs/PRINTER-SETUP.md); ลองกับ Print to PDF แล้ว **ยังไม่ได้ลองเครื่องจริง**
 - **คุมไฟ (CHG-023, DEC-029)** — ปุ่ม เปิด/ปิด/รีเซ็ต ในหน้าตั้งค่า (docs/POWER-SETUP.md); ค่าเริ่มต้นเป็นโหมดจำลอง **User ยังไม่ได้เลือกสวิตช์**
 - **แต่งรูป (CHG-024, DEC-030)** — ฟิลเตอร์ 14 แบบ + `.cube`, หน้าเนียน, ลบสิว (docs/EDITING.md) **ยังไม่ได้ลองกับสิวจริงจากกล้องจริง**
-- PRD v1.16, DEC-001..030
+- **หน้า "งาน" (CHG-025, DEC-031)** — สร้าง/สลับ/เปลี่ยนชื่องานในโปรแกรม ไม่ต้องแก้ local.json; งานที่เปิดอยู่เก็บใน `events/current.json`; ตอน `npm run dev` เปลี่ยนงานแล้วต้องเปิดโปรแกรมเอง
+- PRD v1.17, DEC-001..031
 - Business rules (PRD หัวข้อ 4) ยังเป็นร่างเสนอ BR-01..07 — ยังไม่ล็อก 🔒 (โค้ดทำตามร่างไว้แล้ว: BR-01, BR-02, BR-05, BR-06)
 - เครื่องพัฒนา Windows ตอนนี้ (2026-12-04): `local.json` = โหมด `studio` งาน `demo`, โฟลเดอร์กล้อง `D:/EventPhotos/demo-camera`, รูปตัวอย่าง `D:/EventPhotos/demo-samples`; กลับโหมดตู้ = ลบ `"mode"`; เปิดโปรแกรมด้วย `start-photobooth.cmd`
 
@@ -34,7 +35,7 @@ node node_modules/electron/install.js   # ISS-002
 npm run build:camera                    # ต้องมี digiCamControl 2.1.7 ในเครื่องพัฒนา (CHG-021)
 npm run build:print                     # ตัวสั่งพิมพ์ (CHG-022)
 npm run build:face                      # ตัวหาใบหน้า (CHG-024)
-npm test                                # 253/253 (CHG-024)
+npm test                                # 262/262 (CHG-025)
 npm run dev
 ```
 - ต้องติดตั้ง Node.js LTS (x64) และ Git for Windows ก่อน (เครื่องนี้: Node v22.23.2, npm 12.0.2)
@@ -56,6 +57,7 @@ npm run dev         # เปิดแอป
 - ปริ้นเตอร์จำลองคัดลอกไฟล์ตามจำนวนใบไปที่ `.../photobooth/mock-printer/`
 
 ## ทำเสร็จรอบล่าสุด
+- CHG-025: หน้า "งาน" สร้าง สลับ เปลี่ยนชื่องาน
 - CHG-024: ฟิลเตอร์ หน้าเนียน ลบสิว ทั้ง Event และตู้
 - CHG-023: ระบบคุมไฟผ่านสวิตช์เครือข่ายหรือบอร์ดรีเลย์
 - CHG-022: พิมพ์ออกเครื่องปริ้นท์จริงผ่านไดรเวอร์ Windows + หน้าเลือกปริ้นเตอร์ + พิมพ์ทดสอบ
@@ -96,7 +98,7 @@ npm run dev         # เปิดแอป
 - **ต่อกล้องจริง (Canon/Nikon)**: ดู log `camera.state` ready, `camera.setting_fixed`, แล้วกดชัตเตอร์ที่ตัวกล้อง → `studio.photo_added`; ถ่ายรัว 5 รูปแล้วกดคิวถัดไปทันที → ต้องอยู่คิวเดิมครบ
 - **ลองกับ iPad จริง**: ต่อ Wi-Fi วงเดียวกับคอม เปิดที่อยู่ในหน้าตั้งค่า (ถ้าเปิดไม่ได้ ตรวจ Windows Firewall ของ Photobooth/Electron พอร์ต 8088)
 - **studio รอบ 2**: ไดรเวอร์พิมพ์ DNP DS-RX1 ผ่าน driver Windows (4×6, 2×6 ตัดครึ่ง — ต้องลองกับเครื่องจริง; เครื่องพัฒนาปิด Print Spooler อยู่), สถานะกระดาษ, timeout ถ้าปริ้นเตอร์ค้าง
-- **User ลองเว็บรับรูปด้วยมือถือจริง**: สแกน (กล้องมือถือและ LINE) → คิว 1 ของงาน `phone-test` → บันทึกรูปบน iPhone และ Android; ลองเสร็จแล้วลบคิวนี้ออกจากเว็บ (เปิด eventId `phone-test`) หรือปล่อยให้หมดอายุ 30 วัน
+- **User ลองเว็บรับรูปด้วยมือถือจริง**: สแกน (กล้องมือถือและ LINE) → คิว 1 ของงาน `phone-test` → บันทึกรูปบน iPhone และ Android; ลองเสร็จแล้วลบคิวนี้ออกจากเว็บ (หน้า "งาน" → เปิด `phone-test`) หรือปล่อยให้หมดอายุ 30 วัน
 - ISS-008 เฝ้าดู
 00. **User สมัคร Omise (ขอเปิด PromptPay)** → ตั้ง webhook `https://photobooth-payments.photobooth-payments.workers.dev/webhooks/omise` → `npx wrangler secret put OMISE_SECRET_KEY` และ `OMISE_WEBHOOK_SECRET` (User พิมพ์เอง) → เปลี่ยน `payment.provider` เป็น `"server"` ใน local.json (Cloudflare ทำเสร็จแล้ว — CHG-011) — จากนั้นทดสอบด้วย Omise test mode ("Mark as Successful") และตรวจ: รูป QR จาก `download_uri` ใช้ได้จริง, ลายเซ็น webhook จริงผ่าน
 0. **ทดสอบ digiCamControl กับกล้องจริง** ตาม docs/DIGICAM-SETUP.md — ส่ง log `camera.ready` (มี `exposure`) และผลการถ่าย; ตรวจว่า live view ขึ้นไหม และรูปแบบค่าที่ `?slc=list` ส่งกลับ

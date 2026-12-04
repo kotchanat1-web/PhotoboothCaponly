@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { ExposureKey, PrintSize, StudioCommand, StudioState, SwitchAction } from '../shared/studio'
+import { formatQueue, type EventSwitch, type ExposureKey, type PrintSize, type StudioCommand, type StudioState, type SwitchAction } from '../shared/studio'
 import { parseEdit } from '../shared/edit'
 import type { Snapshot, UiEvent } from '../shared/types'
 import { loadConfig, type BoothConfig } from './config'
@@ -28,6 +28,7 @@ import { Reporter, WatchedLogger } from './reporter'
 import { RendererRpc } from './rpc'
 import { FileSessionStore } from './session'
 import { BuiltinTether } from './studio/builtinTether'
+import { EventBook, sharedPairing } from './studio/events'
 import { RemoteServer } from './studio/remote'
 import { Share } from './studio/share'
 import { renderSign } from './studio/sign'
@@ -158,7 +159,21 @@ function createMachine(payment: PaymentProvider): BoothMachine {
   })
 }
 
-function createStudio(): Studio {
+/** DEC-031: the event that was made or opened last; from here on it is what config.studio says. */
+function openEventBook(): EventBook {
+  const c = config.studio
+  const book = new EventBook({
+    root: join(dataDir, 'events'),
+    configured: { id: c.eventId, name: c.eventName, inputDir: c.inputDir },
+    photosDir: join(app.getPath('pictures'), 'Photobooth'),
+    keepFolder: c.camera === 'digicam' && (c.digicamExe === '' || process.platform !== 'win32'),
+    logger
+  })
+  Object.assign(c, { eventId: book.current.id, eventName: book.current.name, inputDir: book.current.inputDir })
+  return book
+}
+
+function createStudio(book: EventBook): Studio {
   return new Studio({
     config: config.studio,
     eventDir: join(dataDir, 'events', config.studio.eventId),
@@ -166,6 +181,7 @@ function createStudio(): Studio {
     printer,
     logger,
     editor,
+    start: book.current.start,
     editDefaults: { looks: config.edit.looks, smooth: config.edit.smooth, blemish: config.edit.blemish },
     previewUrl: (id) => `booth://template/${encodeURIComponent(id)}/preview.png`
   })
@@ -187,7 +203,8 @@ async function main(): Promise<void> {
   // booth://edit/<sessionId>/<templateId or "photo">?look=&smooth=&blemish= → preview of the captured photos, edited (DEC-030)
   // booth://studio/thumb|photo|job|jobthumb/<id>.jpg → studio mode files, looked up by id (DEC-020)
   // booth://liveview/frame.jpg                   → current live view frame of the DSLR (drivers digicam and builtin)
-  const studio = config.mode === 'studio' ? createStudio() : null
+  const book = config.mode === 'studio' ? openEventBook() : null
+  const studio = book && createStudio(book)
   protocol.handle('booth', (req) => {
     const u = new URL(req.url)
     const notFound = () => new Response('not found', { status: 404 })
@@ -268,7 +285,7 @@ async function main(): Promise<void> {
     else await win.loadFile(join(__dirname, '../renderer/index.html'))
   }
 
-  if (studio) {
+  if (studio && book) {
     studio.subscribe((s: StudioState) => {
       if (!win.isDestroyed()) win.webContents.send('studio:state', s)
     })
@@ -276,7 +293,7 @@ async function main(): Promise<void> {
     ipcMain.handle('studio:command', (_e, cmd: StudioCommand) => studio.command(cmd))
     const remote = new RemoteServer({
       port: config.studio.port,
-      secretFile: join(dataDir, 'events', config.studio.eventId, 'remote.json'),
+      secretFile: sharedPairing(join(dataDir, 'events'), join(dataDir, 'events', config.studio.eventId)),
       webDir: join(__dirname, '../renderer'),
       devUrl: process.env['ELECTRON_RENDERER_URL'],
       studio,
@@ -286,7 +303,9 @@ async function main(): Promise<void> {
     const eventDir = join(dataDir, 'events', config.studio.eventId)
     const share = new Share({
       ...config.studio.share,
-      eventName: config.studio.eventName,
+      get eventName() {
+        return config.studio.eventName
+      },
       stateFile: join(eventDir, 'share.json'),
       studio,
       logger
@@ -326,6 +345,43 @@ async function main(): Promise<void> {
       await writeFile(file, await renderSign(config.studio.eventName, share.link))
       shell.showItemInFolder(file)
     })
+    ipcMain.handle('studio:events', () => book.list())
+    ipcMain.handle('studio:event-folder', () => shell.openPath(resolve(config.studio.inputDir)).then(() => undefined))
+    ipcMain.handle('studio:event-rename', (_e, name: string) => {
+      try {
+        config.studio.eventName = book.rename(name)
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e)
+      }
+      studio.renamed()
+      share.wake()
+      return null
+    })
+    /** Everything of an event (queues, guest link, camera folder) belongs together, so the program starts again with the other one. */
+    const leaveEvent = (sure: boolean, choose: () => void): EventSwitch => {
+      const { jobs } = studio.state
+      const busy = jobs.find((j) => j.status === 'printing' || j.status === 'composing')
+      if (busy) return { ok: false, error: `กำลังพิมพ์คิว ${formatQueue(busy.queue)} รอให้เสร็จก่อน` }
+      const waiting = jobs.filter((j) => j.status === 'waiting').length
+      const online = share.info.pending
+      if (!sure && (waiting || online)) {
+        const what = [waiting && `รูปที่สั่งพิมพ์แล้วแต่ยังไม่ได้พิมพ์ ${waiting} รายการ`, online && `รูปที่ยังไม่ขึ้นเว็บ ${online} คิว`].filter(Boolean).join(' และ ')
+        return { ok: false, ask: `งานนี้ยังมี ${what} จะทำต่อเมื่อเปิดงานนี้อีกครั้ง` }
+      }
+      try {
+        choose()
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : String(e) }
+      }
+      // electron-vite's page server ends with the program, so in development it is opened by hand
+      if (app.isPackaged) app.relaunch()
+      setTimeout(() => app.quit(), 300) // the answer reaches the page first
+      return { ok: true }
+    }
+    ipcMain.handle('studio:event-create', (_e, name: string, sameSettings: boolean, sure: boolean) =>
+      leaveEvent(sure, () => void book.create(name, sameSettings ? { frames: studio.state.frames, edit: studio.state.edit } : undefined))
+    )
+    ipcMain.handle('studio:event-open', (_e, id: string, sure: boolean) => leaveEvent(sure, () => book.open(id)))
     ipcMain.handle('studio:remote', () => remote.info)
     ipcMain.handle('studio:reset-pairing', () => remote.resetPairing())
     app.on('before-quit', () => {

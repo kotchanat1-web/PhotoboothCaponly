@@ -312,7 +312,7 @@ describe('program closes or the power goes out', () => {
 
 describe('config', () => {
   it('studio needs an input folder and a safe event id', () => {
-    expect(validateConfig(defaultConfig({ mode: 'studio' }))).toEqual(['studio.inputDir must be the folder where the camera software saves photos'])
+    expect(validateConfig(defaultConfig({ mode: 'studio', studio: { digicamExe: '' } }))).toEqual(['studio.inputDir must be the folder where the camera software saves photos'])
     expect(validateConfig(defaultConfig({ mode: 'studio', studio: { inputDir: 'D:/cam' } }))).toEqual([])
     expect(validateConfig(defaultConfig({ mode: 'studio', studio: { inputDir: 'D:/cam', eventId: '../x' } }))).toHaveLength(1)
   })
@@ -463,5 +463,17 @@ describe('editing (DEC-030)', () => {
     expect(Math.abs(r! - g!)).toBeLessThan(4) // the photo was red
     ctx.studio.stop()
     expect(open(ctx, over).studio.state).toMatchObject({ edit: { looks: ['gray'] }, jobs: [{ edit: { look: 'gray' } }] })
+  })
+})
+
+describe('a new event (DEC-031)', () => {
+  it('begins with the frames and editing of the last one, later changes are its own', async () => {
+    const r = makeRoot()
+    const start = { frames: ['two', 'gone'], edit: { looks: [], smooth: 2 as const, blemish: true } }
+    const { studio } = open(r, { start })
+    expect(studio.state).toMatchObject({ frames: ['two'], edit: { smooth: 2, blemish: true }, lastQueue: 0, photos: [] })
+    await studio.command({ type: 'setFrames', frames: ['one'] })
+    studio.stop()
+    expect(open(r, { start }).studio.state.frames).toEqual(['one'])
   })
 })
