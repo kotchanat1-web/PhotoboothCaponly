@@ -66,6 +66,8 @@ export interface BoothConfig {
     pollMs: number
     /** iPads / phones on the same Wi-Fi open http://<this PC>:<port> (DEC-022) */
     port: number
+    /** guest page (DEC-023): address of the gallery Worker + its UPLOAD_KEY; the key belongs in local.json only */
+    share: { baseUrl: string; key: string }
   }
   paths: { sessionsDir: string; logsDir: string; templatesDir: string }
   logRetentionDays: number
@@ -98,6 +100,8 @@ export function validateConfig(c: BoothConfig): string[] {
     if (!Number.isInteger(s.queueMax) || s.queueMax < 1 || s.queueMax > 999999) errors.push('studio.queueMax must be an integer 1-999999')
     if (!Number.isInteger(s.maxCopies) || s.maxCopies < 1) errors.push('studio.maxCopies must be an integer >= 1')
     if (!Number.isInteger(s.port) || s.port < 1024 || s.port > 65535) errors.push('studio.port must be 1024-65535')
+    if (s.share.baseUrl && !/^https?:\/\//.test(s.share.baseUrl)) errors.push('studio.share.baseUrl must start with https://')
+    if (s.share.baseUrl && !s.share.key) errors.push('studio.share.key must be set in local.json when studio.share.baseUrl is set')
     if (!(s.pollMs >= 200)) errors.push('studio.pollMs must be >= 200')
   }
 

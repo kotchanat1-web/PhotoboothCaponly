@@ -126,6 +126,17 @@ export interface RemoteInfo {
   error: string | null
 }
 
+/** The guest page (DEC-023), shown on the PC. */
+export interface ShareInfo {
+  /** link behind the event's QR code; null = sharing is not set up */
+  link: string | null
+  /** queues that still have something to upload or remove */
+  pending: number
+  error: string | null
+  /** queues taken off the page on request */
+  hidden: number[]
+}
+
 /** Frames offered at this event, in the chosen order; none chosen = all. */
 export function offeredFrames(s: Pick<StudioState, 'frames' | 'templates'>): TemplateInfo[] {
   const chosen = s.frames.map((id) => s.templates.find((t) => t.id === id)).filter((t): t is TemplateInfo => !!t)

@@ -6,6 +6,7 @@ import {
   type JobStatus,
   type QueueSummary,
   type RemoteInfo,
+  type ShareInfo,
   type StudioCommand,
   type StudioJob,
   type StudioState
@@ -30,9 +31,21 @@ const LINK: FrameLink = { run, online: true, thumb: (id) => `booth://studio/thum
 
 type View = 'shoot' | 'frame' | 'setup'
 
+function useShare(): { share: ShareInfo | null; reload: () => void } {
+  const [share, setShare] = useState<ShareInfo | null>(null)
+  const reload = useCallback(() => void window.booth.studio.share().then(setShare), [])
+  useEffect(() => {
+    reload()
+    const t = setInterval(reload, 3000)
+    return () => clearInterval(t)
+  }, [reload])
+  return { share, reload }
+}
+
 export function StudioApp() {
   const [s, setS] = useState<StudioState | null>(null)
   const [view, setView] = useState<View>('shoot')
+  const { share, reload } = useShare()
   useEffect(() => {
     const off = window.booth.studio.onState(setS)
     void window.booth.studio.getState().then((first) => setS((cur) => cur ?? first))
@@ -54,23 +67,24 @@ export function StudioApp() {
         {tab('setup', 'ตั้งค่า')}
         <span className="st-grow" />
         {s.printer.id === 'mock' && <span className="st-pick">โหมดทดสอบ: พิมพ์ลงไฟล์ ยังไม่ออกกระดาษ</span>}
+        {share?.link && share.pending > 0 && <span>รอขึ้นเว็บ {share.pending} คิว</span>}
         <span>รอพิมพ์ {open.reduce((n, j) => n + j.copies, 0)} ใบ</span>
         <button onClick={() => void run({ type: 'pause', paused: !s.printer.paused })}>{s.printer.paused ? 'พิมพ์ต่อ' : 'พักการพิมพ์'}</button>
       </header>
-      <Alerts s={s} />
+      <Alerts s={s} share={share} />
       {view === 'shoot' && (
         <div className="st-body">
-          <Shoot s={s} />
+          <Shoot s={s} share={share} reload={reload} />
           <Jobs s={s} />
         </div>
       )}
       {view === 'frame' && <FramePicker s={s} link={LINK} />}
-      {view === 'setup' && <Setup s={s} />}
+      {view === 'setup' && <Setup s={s} share={share} />}
     </div>
   )
 }
 
-function Alerts({ s }: { s: StudioState }) {
+function Alerts({ s, share }: { s: StudioState; share: ShareInfo | null }) {
   const list: string[] = []
   const loose = s.photos.filter((p) => p.queue === null).length
   if (s.ingest.error) list.push(s.ingest.error)
@@ -78,6 +92,7 @@ function Alerts({ s }: { s: StudioState }) {
   if (s.ingest.rejected.length) list.push(`เปิดรูปไม่ได้ ${s.ingest.rejected.length} ไฟล์: ${s.ingest.rejected.slice(-3).join(', ')} ให้ถ่ายใหม่`)
   if (loose) list.push(`มี ${loose} รูปที่ถ่ายก่อนเปิดคิวแรก เลือก "ไม่มีคิว" แล้วย้ายไปคิวที่ถูก`)
   if (!s.printer.ready) list.push(`ปริ้นเตอร์ไม่พร้อม: ${s.printer.error ?? ''} งานยังอยู่ในคิวและจะพิมพ์ต่อเอง`)
+  if (share?.error) list.push(`${share.error} รูปค้างอยู่ ${share.pending} คิว จะส่งขึ้นเว็บเองเมื่อต่อได้ การถ่ายและพิมพ์ยังทำได้ปกติ`)
   if (s.printer.paused) list.push('พักการพิมพ์อยู่')
   if (s.disk.low) list.push(`พื้นที่ดิสก์เหลือ ${s.disk.freeGb} GB`)
   if (!list.length) return null
@@ -90,7 +105,7 @@ function Alerts({ s }: { s: StudioState }) {
   )
 }
 
-function Shoot({ s }: { s: StudioState }) {
+function Shoot({ s, share, reload }: { s: StudioState; share: ShareInfo | null; reload: () => void }) {
   const queues = useMemo(() => summarizeQueues(s), [s])
   /** undefined = follow the current queue */
   const [shown, setShown] = useState<number | null | undefined>(undefined)
@@ -127,12 +142,13 @@ function Shoot({ s }: { s: StudioState }) {
           </button>
         ))}
       </nav>
-      {group && <QueuePhotos key={group.queue ?? 'none'} s={s} group={group} />}
+      {group && <QueuePhotos key={group.queue ?? 'none'} s={s} group={group} share={share} reload={reload} />}
     </section>
   )
 }
 
-function QueuePhotos({ s, group }: { s: StudioState; group: QueueSummary }) {
+function QueuePhotos({ s, group, share, reload }: { s: StudioState; group: QueueSummary; share: ShareInfo | null; reload: () => void }) {
+  const hidden = group.queue !== null && !!share?.hidden.includes(group.queue)
   const [picked, setPicked] = useState<string[]>([])
   const [target, setTarget] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -161,6 +177,11 @@ function QueuePhotos({ s, group }: { s: StudioState; group: QueueSummary }) {
         )}
         {error && <span className="st-warn">{error}</span>}
         <span className="st-grow" />
+        {share?.link && group.queue !== null && group.jobs.length > 0 && (
+          <button onClick={() => void window.booth.studio.setHidden(group.queue!, !hidden).then(reload)}>
+            {hidden ? 'ไม่อยู่บนเว็บ · นำกลับขึ้นเว็บ' : 'ลบคิวนี้ออกจากเว็บ'}
+          </button>
+        )}
         {group.queue !== null && group.queue !== s.currentQueue && (
           <button onClick={() => void run({ type: 'openQueue', queue: group.queue! })}>ถ่ายเพิ่มในคิว {formatQueue(group.queue)}</button>
         )}
@@ -177,7 +198,7 @@ function QueuePhotos({ s, group }: { s: StudioState; group: QueueSummary }) {
   )
 }
 
-function Setup({ s }: { s: StudioState }) {
+function Setup({ s, share }: { s: StudioState; share: ShareInfo | null }) {
   const [remote, setRemote] = useState<RemoteInfo | null>(null)
   const load = useCallback(() => void window.booth.studio.remote().then(setRemote), [])
   useEffect(() => {
@@ -205,6 +226,16 @@ function Setup({ s }: { s: StudioState }) {
               <button onClick={() => void window.booth.studio.resetPairing().then(load)}>เปลี่ยน PIN และตัดทุกเครื่อง</button>
             </>
           )
+        )}
+        <h2 className="st-gap">เว็บรับรูปของแขก</h2>
+        {share?.link ? (
+          <>
+            <p>แขกทุกคนใช้ QR เดียวกัน แล้วใส่เลขคิว รูปขึ้นเว็บหลังสั่งพิมพ์</p>
+            <button onClick={() => void window.booth.studio.saveSign()}>สร้างป้าย QR ขนาด 4×6</button>
+            <p className="st-link">{share.link}</p>
+          </>
+        ) : (
+          <p className="st-pick">ยังไม่ได้ตั้งค่า รูปจะไม่ขึ้นเว็บ ดู docs/GALLERY-SETUP.md</p>
         )}
       </section>
       <section>

@@ -1,9 +1,10 @@
 # PRD — Photobooth (ระบบของเราเอง)
-เวอร์ชัน: 1.8 | อัปเดต: 2026-12-04 | ระดับโปรเจกต์: L (DEC-001)
+เวอร์ชัน: 1.9 | อัปเดต: 2026-12-04 | ระดับโปรเจกต์: L (DEC-001)
 
 > ต้นฉบับ v1.0 (รายละเอียดระบบเดิม As-Is ทั้งหมด: flow จาก log, background jobs, ไฟล์, relay protocol) อยู่ที่ `docs/archive/PRD-v1.0-original.md` — ใช้อ้างอิงได้ ไม่ต้องคัดลอกซ้ำที่นี่
 > การเปลี่ยนจาก v1.0 → v1.1: DEC-003, DEC-004, DEC-005, DEC-006
 > การเปลี่ยนจาก v1.1 → v1.2: DEC-007, DEC-008, DEC-009, DEC-010 (หัวข้อ 8)
+> การเปลี่ยนจาก v1.8 → v1.9: DEC-023 (SHR-2..4, หัวข้อ 8)
 > การเปลี่ยนจาก v1.7 → v1.8: DEC-022 (MODE-7)
 > การเปลี่ยนจาก v1.6 → v1.7: DEC-020 (MODE-7, หัวข้อ 5), DEC-021 (SHR-1, SHR-2, หัวข้อ 8, 9)
 > การเปลี่ยนจาก v1.5 → v1.6: DEC-018 (หัวข้อ 8, หัวข้อ 9 ข้อ 3), DEC-019 (PAY-1, PAY-2, PAY-3, PAY-7, BR-01/BR-07 ร่าง)
@@ -248,7 +249,7 @@ Flow ละเอียดของระบบเดิม: archive หัว�
 | ที่เก็บกรอบ | `Templates/` ใน repo (git); บนตู้ตั้งค่า `paths.templatesDir` | DEC-014 |
 | Local DB | **ยังไม่ตัดสินใจ** — เสนอใน M2 | — |
 | Backend ระบบจ่ายเงิน | Cloudflare Workers + D1 + Durable Objects (`server/`) | DEC-018 |
-| Storage รูป (SHR-1) | Cloudflare R2 | DEC-021 |
+| เว็บรับรูป + storage (SHR-1..4) | Cloudflare Worker `gallery/` + R2 | DEC-021, DEC-023 |
 
 ห้ามเปลี่ยนเทคโนโลยีที่มี DEC กำกับ โดยไม่มี DEC ใหม่ที่ User อนุมัติ
 

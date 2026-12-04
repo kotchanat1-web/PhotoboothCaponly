@@ -50,7 +50,8 @@
     "queueMax": 999,
     "maxCopies": 10,
     "pollMs": 1000,
-    "port": 8088
+    "port": 8088,
+    "share": { "baseUrl": "", "key": "" }
   },
   "paths": { "sessionsDir": "", "logsDir": "", "templatesDir": "" },
   "logRetentionDays": 30

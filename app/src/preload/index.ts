@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { RemoteInfo, StudioCommand, StudioResult, StudioState } from '../shared/studio'
+import type { RemoteInfo, ShareInfo, StudioCommand, StudioResult, StudioState } from '../shared/studio'
 import type { BoothMode, RpcMethod, Snapshot, UiEvent } from '../shared/types'
 
 type RpcHandler = () => Promise<unknown>
@@ -26,7 +26,11 @@ const api = {
     },
     command: (cmd: StudioCommand): Promise<StudioResult> => ipcRenderer.invoke('studio:command', cmd),
     remote: (): Promise<RemoteInfo> => ipcRenderer.invoke('studio:remote'),
-    resetPairing: (): Promise<void> => ipcRenderer.invoke('studio:reset-pairing')
+    resetPairing: (): Promise<void> => ipcRenderer.invoke('studio:reset-pairing'),
+    share: (): Promise<ShareInfo> => ipcRenderer.invoke('studio:share'),
+    setHidden: (queue: number, hidden: boolean): Promise<void> => ipcRenderer.invoke('studio:set-hidden', queue, hidden),
+    /** writes the QR sign and shows it in Explorer */
+    saveSign: (): Promise<void> => ipcRenderer.invoke('studio:save-sign')
   },
   getSnapshot: (): Promise<Snapshot> => ipcRenderer.invoke('booth:get-snapshot'),
   onSnapshot: (cb: (s: Snapshot) => void): (() => void) => {

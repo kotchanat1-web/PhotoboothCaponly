@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, net, protocol, session, systemPreferences } from 'electron'
+import { app, BrowserWindow, ipcMain, net, protocol, session, shell, systemPreferences } from 'electron'
+import { writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { StudioCommand, StudioState } from '../shared/studio'
@@ -17,6 +18,8 @@ import { BoothMachine } from './machine'
 import { RendererRpc } from './rpc'
 import { FileSessionStore } from './session'
 import { RemoteServer } from './studio/remote'
+import { Share } from './studio/share'
+import { renderSign } from './studio/sign'
 import { Studio } from './studio/studio'
 import { loadTemplates } from './templates'
 
@@ -180,15 +183,33 @@ async function main(): Promise<void> {
       templatePreview: (id) => templatesById.get(id)?.previewPath ?? null,
       logger
     })
+    const eventDir = join(dataDir, 'events', config.studio.eventId)
+    const share = new Share({
+      ...config.studio.share,
+      eventName: config.studio.eventName,
+      stateFile: join(eventDir, 'share.json'),
+      studio,
+      logger
+    })
+    ipcMain.handle('studio:share', () => share.info)
+    ipcMain.handle('studio:set-hidden', (_e, queue: number, hidden: boolean) => share.setHidden(queue, hidden))
+    ipcMain.handle('studio:save-sign', async () => {
+      if (!share.link) return
+      const file = join(eventDir, 'qr-sign-4x6.jpg')
+      await writeFile(file, await renderSign(config.studio.eventName, share.link))
+      shell.showItemInFolder(file)
+    })
     ipcMain.handle('studio:remote', () => remote.info)
     ipcMain.handle('studio:reset-pairing', () => remote.resetPairing())
     app.on('before-quit', () => {
       studio.stop()
       remote.stop()
+      share.stop()
     })
     await remote.start()
     await load()
     studio.start()
+    share.wake()
     return
   }
 
