@@ -277,6 +277,41 @@ describe('capture failures', () => {
     expect(ctx.m.snapshot.state).toBe('Review')
   })
 
+  it('the camera dies after the first check → no QR is made (BR-01, DEC-026)', async () => {
+    const ctx = setup()
+    await ctx.m.start()
+    ctx.m.dispatch({ type: 'TOUCH' })
+    await tick()
+    ctx.m.dispatch({ type: 'CHOOSE_PROMPTPAY' })
+    ctx.camera.detectResults = [{ ready: false, error: 'gone' }]
+    ctx.m.dispatch({ type: 'SELECT_QTY', qty: 1 })
+    await tick()
+    expect(ctx.m.snapshot.error).toMatchObject({ code: 'CAMERA_NOT_READY', paid: false })
+    expect(ctx.store.records[0]!.payment).toBeNull()
+  })
+
+  it('a paid customer: shot fails, camera gone → repaired, then the countdown starts again (DEC-026)', async () => {
+    const ctx = setup({ capture: { retries: 2 } })
+    let shots = 0
+    ctx.camera.captureImpl = async () => {
+      if (++shots === 1) throw new Error('camera disconnected')
+    }
+    await toWaitPayment(ctx)
+    ctx.payment.simulatePaid(ctx.m.snapshot.payment!.chargeId)
+    await tick()
+    let recovers = 0
+    Object.assign(ctx.camera, { recover: async () => (recovers++, { ready: true }) })
+    ctx.m.dispatch({ type: 'SELECT_TEMPLATE', id: 't1' })
+    ctx.m.dispatch({ type: 'START_CAPTURE' })
+    ctx.camera.detectResults = [{ ready: false, error: 'gone' }]
+    await tick(ctx.config.capture.countdownSec * 1000)
+    expect(recovers).toBe(1)
+    expect(ctx.states).toContain('RecoverCamera')
+    expect(ctx.m.snapshot.state).toBe('Countdown')
+    await tick(ctx.config.capture.countdownSec * 1000)
+    expect(ctx.m.snapshot.state).toBe('Review')
+  })
+
   it('fails after retries on a PAID session → Error marked paid, session status error', async () => {
     const ctx = setup()
     ctx.camera.captureImpl = async () => {

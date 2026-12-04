@@ -1,5 +1,7 @@
 import { readdir, rename, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
+import type { Logger } from '../../logger'
+import { START_MS, type DigicamProgram } from './digicamProgram'
 import type { CameraDriver, CameraStatus } from './index'
 
 /**
@@ -20,6 +22,10 @@ export interface DigicamOptions {
   exposure: DigicamExposure
   /** how long to wait for the photo file to appear after the capture command */
   captureTimeoutMs: number
+  /** keeps digiCamControl running on an unattended booth (DEC-026); absent = it is opened by hand */
+  program?: DigicamProgram
+  logger?: Logger
+  now?: () => number
   fetch?: typeof fetch
   sleep?: (ms: number) => Promise<void>
 }
@@ -31,6 +37,10 @@ const POLL_MS = 200
 /** Per-request timeout for the web server (capture itself waits up to 30 s inside digiCamControl). */
 const REQUEST_MS = 5000
 const CAPTURE_REQUEST_MS = 40_000
+const WATCH_MS = 5000
+/** digiCamControl sometimes does not see a camera that came back; a restart does */
+const NO_CAMERA_RESTART_MS = 60_000
+const NO_CAMERA_RESTART_EVERY_MS = 300_000
 
 /**
  * DSLR through digiCamControl (free, Windows) — DEC-016.
@@ -45,10 +55,89 @@ export class DigicamCamera implements CameraDriver {
   readonly liveViewSource = 'digicam' as const
   private readonly fetch: typeof fetch
   private readonly sleep: (ms: number) => Promise<void>
+  private readonly now: () => number
+  private timer: ReturnType<typeof setTimeout> | null = null
+  private stopped = false
+  private noCameraSince: number | null = null
+  private restartedAt = -Infinity
+  private recovering = false
+  /** what the background check saw last; null = ready */
+  private problem_: string | null = 'ยังไม่ได้ตรวจกล้อง'
 
-  constructor(private opts: DigicamOptions) {
+  constructor(readonly opts: DigicamOptions) {
     this.fetch = opts.fetch ?? fetch
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
+    this.now = opts.now ?? Date.now
+  }
+
+  /** for the status report to staff (ADM-4) */
+  get problem(): string | null {
+    return this.problem_
+  }
+
+  /** Background watch: the program is repaired before the next customer comes, not while one is waiting. */
+  watch(): void {
+    const loop = async () => {
+      await this.check()
+      if (!this.stopped) this.timer = setTimeout(() => void loop(), WATCH_MS)
+    }
+    void loop()
+  }
+
+  stop(): void {
+    this.stopped = true
+    if (this.timer) clearTimeout(this.timer)
+  }
+
+  /** One look; public so tests can drive it. */
+  async check(): Promise<void> {
+    if (this.recovering) return
+    const program = this.opts.program
+    let reply: string
+    try {
+      reply = await this.slc('get', 'shutterspeed')
+      program?.answered()
+    } catch {
+      this.noCameraSince = null
+      const state = (await program?.notAnswering()) ?? 'stuck'
+      return this.setProblem(
+        state === 'not_installed' ? 'ไม่พบโปรแกรม digiCamControl ในเครื่อง' : state === 'starting' ? 'กำลังเปิด digiCamControl' : 'digiCamControl ไม่ตอบ'
+      )
+    }
+    if (looksLikeShutter(reply)) {
+      this.noCameraSince = null
+      return this.setProblem(null)
+    }
+    const now = this.now()
+    this.noCameraSince ??= now
+    this.setProblem('digiCamControl ไม่เห็นกล้อง ตรวจไฟและสาย USB ของกล้อง')
+    if (program && now - this.noCameraSince >= NO_CAMERA_RESTART_MS && now - this.restartedAt >= NO_CAMERA_RESTART_EVERY_MS) {
+      this.restartedAt = now
+      this.noCameraSince = null
+      await program.restart('no camera')
+    }
+  }
+
+  private setProblem(p: string | null): void {
+    if (p !== this.problem_) this.opts.logger?.log(p ? 'warn' : 'info', 'camera.watch', { problem: p })
+    this.problem_ = p
+  }
+
+  /** A paid customer is waiting: restart digiCamControl now and wait until the camera answers again. */
+  async recover(): Promise<CameraStatus> {
+    if (!this.opts.program) return this.detect()
+    this.recovering = true
+    try {
+      await this.opts.program.restart('shot failed')
+      const until = this.now() + START_MS
+      for (;;) {
+        await this.sleep(1000)
+        const status = await this.detect()
+        if (status.ready || this.now() >= until) return status
+      }
+    } finally {
+      this.recovering = false
+    }
   }
 
   get liveViewUrl(): string {

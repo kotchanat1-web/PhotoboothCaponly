@@ -9,6 +9,7 @@
     "selectQty": 30,
     "creatingCharge": 20,
     "confirmCancel": 15,
+    "recoverCamera": 90,
     "selectTemplate": 60,
     "instruction": 10,
     "shooting": 20,
@@ -19,7 +20,7 @@
     "error": 30,
     "deviceError": 30
   },
-  "capture": { "countdownSec": 5, "retries": 1, "maxRetakes": 1, "mirrorLiveView": true },
+  "capture": { "countdownSec": 5, "retries": 2, "maxRetakes": 1, "mirrorLiveView": true },
   "camera": {
     "driver": "mock",
     "rotation": 0,
@@ -28,6 +29,7 @@
     "digicam": {
       "baseUrl": "http://127.0.0.1:5513",
       "captureTimeoutMs": 20000,
+      "exe": "C:/Program Files (x86)/digiCamControl/CameraControl.exe",
       "exposure": { "shutterspeed": "", "aperture": "", "iso": "", "whitebalance": "" }
     }
   },

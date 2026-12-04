@@ -13,4 +13,8 @@ export interface AppEnv {
   OMISE_SECRET_KEY?: string
   /** secret — Omise webhook signing secret (Base64) */
   OMISE_WEBHOOK_SECRET?: string
+  /** secret — LINE Messaging API channel access token (DEC-026); without it nothing is sent */
+  LINE_TOKEN?: string
+  /** secret — LINE user id or group id that gets the messages */
+  LINE_TO?: string
 }

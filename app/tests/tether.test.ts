@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MemoryLogger } from '../src/main/logger'
 import { exifTime, ShotClock } from '../src/main/studio/ingest'
-import { parseReply, startMinimized, Tether, type TetherDeps } from '../src/main/studio/tether'
+import { switchOn } from '../src/main/drivers/camera/digicamProgram'
+import { parseReply, Tether, type TetherDeps } from '../src/main/studio/tether'
 
 const cleanup: (() => void)[] = []
 afterEach(() => {
@@ -213,7 +214,7 @@ describe('camera through digiCamControl (DEC-024)', () => {
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }))
     const f = join(dir, 'settings.json')
     writeFileSync(f, '\uFEFF{\r\n  "MinimizeToTrayIcon": false,\r\n  "StartMinimized": false\r\n}')
-    startMinimized(f, new MemoryLogger())
+    switchOn(f, ['StartMinimized'], new MemoryLogger())
     expect(readFileSync(f, 'utf8')).toBe('\uFEFF{\r\n  "MinimizeToTrayIcon": false,\r\n  "StartMinimized": true\r\n}')
   })
 
@@ -221,7 +222,7 @@ describe('camera through digiCamControl (DEC-024)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dcc-'))
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }))
     const f = join(dir, 'digiCamControl', 'settings.json')
-    startMinimized(f, new MemoryLogger())
+    switchOn(f, ['StartMinimized'], new MemoryLogger())
     expect(JSON.parse(readFileSync(f, 'utf8'))).toEqual({ StartMinimized: true })
   })
 })

@@ -21,7 +21,7 @@
 ใน `server/`:
 ```
 npm install
-npm test                                   # 25 ข้อ
+npm test                                   # 31 ข้อ
 ```
 สร้าง `server/.dev.vars` (ไม่ขึ้น git) — ค่าทดสอบเท่านั้น:
 ```

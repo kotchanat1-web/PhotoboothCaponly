@@ -12,6 +12,8 @@ export interface BoothConfig {
     selectQty: number
     creatingCharge: number
     confirmCancel: number
+    /** repairing the camera after a failed shot (DEC-026) */
+    recoverCamera: number
     selectTemplate: number
     instruction: number
     shooting: number
@@ -35,6 +37,8 @@ export interface BoothConfig {
     digicam: {
       baseUrl: string
       captureTimeoutMs: number
+      /** CameraControl.exe, opened and restarted by the booth (DEC-026); "" = opened by hand */
+      exe: string
       exposure: { shutterspeed: string; aperture: string; iso: string; whitebalance: string }
     }
   }

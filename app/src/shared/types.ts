@@ -17,6 +17,7 @@ export type StateName =
   | 'Instruction'
   | 'Countdown'
   | 'Shooting'
+  | 'RecoverCamera'
   | 'Review'
   | 'Compose'
   | 'Print'

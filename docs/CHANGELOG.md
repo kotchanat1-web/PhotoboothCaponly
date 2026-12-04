@@ -2,6 +2,17 @@
 
 > รายการใหม่อยู่บนสุด (RULES หัวข้อ 11)
 
+### CHG-019 | 2026-12-05 | ตู้ kiosk ดูแลกล้องเอง + แจ้งเตือนเข้า LINE ผ่าน server
+- คำขอ: "แล้วถ้าเอาไปใช้ในโปรเจค kios photobooth หละ" → "ทำเลย"
+- อ้างอิง: DEC-026, CAM-7, CAM-8, ADM-4, BR-01, BR-02
+- ไฟล์ที่สร้างใหม่: `app/src/main/drivers/camera/digicamProgram.ts` (ย้ายส่วนเปิดโปรแกรมจาก `tether.ts` มาใช้ร่วมกัน), `app/src/main/reporter.ts`, `server/src/alerts.ts`, `server/migrations/0002_status.sql`, `docs/ALERTS-SETUP.md`, tests 3 ไฟล์
+- ไฟล์ที่แก้: `digicam.ts` (เฝ้าดู, `recover`), `machine.ts` (ตรวจซ้ำก่อน QR, state `RecoverCamera`), `index.ts`, `config.ts` + `default.json` (`camera.digicam.exe`, `timeoutsSec.recoverCamera`, `capture.retries` 1 → 2), `tether.ts`, หน้าจอ/ข้อความ, server `index.ts` (`POST /v1/status`, cron)
+- ทดสอบ:
+  - ตู้ 206/206 ✅ (+10), server 31/31 ✅ (+6), `tsc` ทั้งสอง ✅
+  - โปรแกรมตู้ที่แพ็กแล้ว + server จริงบนเครื่องนี้ (`wrangler dev`): แจ้งปัญหาหลัง 1 นาที, ปิดปกติไม่แจ้ง, ตัดโปรแกรมทิ้ง → "ขาดการติดต่อ" ✅
+  - ⏳ ยังไม่ได้ทดสอบ: digiCamControl จริงที่ตู้เปิด web server ให้และรีสตาร์ตเอง (User ใช้งานโปรแกรมอยู่ตอนทดสอบ), กล้องจริง, ส่ง LINE จริง, deploy
+- อนุมัติโดย: User
+
 ### CHG-018 | 2026-12-04 | ตัวติดตั้งไฟล์เดียว (Photobooth + digiCamControl + กรอบ)
 - คำขอ: "ใส่เข้าไปในโปรแกรมเราเลยได้มั้ย" → "ทำเลย"
 - อ้างอิง: DEC-025, ISS-005 (ปิด), ISS-006 (ปิด)

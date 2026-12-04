@@ -1,6 +1,7 @@
 // Payment verification server — DEC-018. Secrets (never in this file / git):
 //   wrangler secret put OMISE_SECRET_KEY       (skey_test_… / skey_…)
 //   wrangler secret put OMISE_WEBHOOK_SECRET   (Omise dashboard → Webhooks → secret, Base64)
+//   wrangler secret put LINE_TOKEN / LINE_TO   (messages to staff — docs/ALERTS-SETUP.md)
 // Local dev: put the same names in server/.dev.vars (git-ignored).
 {
   "$schema": "node_modules/wrangler/config-schema.json",

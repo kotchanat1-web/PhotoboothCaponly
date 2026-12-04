@@ -20,6 +20,8 @@ export interface CameraDriver {
   detect(): Promise<CameraStatus>
   /** CAM-4: take the photo and write it as JPEG to `destPath`. */
   capture(destPath: string): Promise<void>
+  /** Last resort after a failed shot: reset whatever sits between us and the camera, then report (DEC-026). */
+  recover?(): Promise<CameraStatus>
 }
 
 /** Supplies one JPEG frame (from the live view shown in the UI). */

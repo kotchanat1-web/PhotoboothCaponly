@@ -1,5 +1,6 @@
 // Photobooth payment verification server (DEC-018, DEC-019).
 // The booth never decides that money arrived: only this server does, after checking the charge with Omise.
+import { findSilentBooths, queueAlert, receiveStatus, sendAlerts } from './alerts'
 import type { AppEnv } from './env'
 import { Omise, OmiseApiError, type OmiseCharge } from './omise'
 import { isFinal, judgeCharge, satangFromBaht, sha256Hex, constantTimeEqual, verifyOmiseSignature, type ChargeRow } from './verify'
@@ -86,6 +87,8 @@ async function refreshFromOmise(env: AppEnv, row: ChargeRow, why: string, fetche
   if (j.status === 'successful' && row.cancel_requested_at) {
     // PromptPay cannot be refunded through Omise → staff must compensate (listed by /v1/charges/unclaimed)
     await audit(env, 'charge.paid_after_cancel', { boothId: row.booth_id, chargeId: row.id, detail: { cancelRequestedAt: row.cancel_requested_at } })
+    const b = await env.DB.prepare('SELECT name FROM booths WHERE id = ?').bind(row.booth_id).first<{ name: string }>()
+    await queueAlert(env, row.booth_id, `⚠️ ${b?.name ?? row.booth_id}: เงินเข้าหลังลูกค้ายกเลิก ${row.amount_satang / 100} บาท ต้องชดเชย (${row.id})`)
   }
   await notifyBooth(env, row.booth_id, row.id, j.status)
   return { ...row, status: j.status, failure, paid_at: paidAt, last_checked_at: checked }
@@ -308,6 +311,11 @@ export default {
         return env.BOOTH_HUB.get(env.BOOTH_HUB.idFromName(booth.id)).fetch(req)
       }
       if (req.method === 'GET' && path === '/v1/health') return await health(env, booth)
+      if (req.method === 'POST' && path === '/v1/status') {
+        if (!(await receiveStatus(env, booth, await req.json().catch(() => null)))) return fail(400, 'invalid_status')
+        await sendAlerts(env)
+        return json({ ok: true })
+      }
       if (req.method === 'GET' && path === '/v1/prices') return await prices(env)
       if (req.method === 'POST' && path === '/v1/charges') return await createCharge(req, env, booth)
       if (req.method === 'GET' && path === '/v1/charges/unclaimed') return await unclaimed(env, booth)
@@ -330,6 +338,16 @@ export default {
   },
 
   async scheduled(_c: ScheduledController, env: AppEnv, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(reconcile(env).then(() => undefined))
+    ctx.waitUntil(
+      (async () => {
+        // money first; a failure there must not silence the alarms
+        try {
+          await reconcile(env)
+        } finally {
+          await findSilentBooths(env)
+          await sendAlerts(env)
+        }
+      })()
+    )
   }
 } satisfies ExportedHandler<AppEnv>

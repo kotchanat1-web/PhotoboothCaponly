@@ -11,7 +11,7 @@
 2. **ปิด EOS Webcam Utility** ถ้ามี — สองโปรแกรมใช้กล้องพร้อมกันไม่ได้ *(อนุมาน)*
 3. ตั้งกล้อง: โหมด **M** (ถ้าจะให้แอปตั้ง shutter + F), คุณภาพรูป **JPEG** (ถ้าตั้ง RAW แอปจะแจ้ง error "set image quality to JPEG")
 4. เสียบ USB → เปิด digiCamControl → ต้องเห็นชื่อกล้องในโปรแกรม
-5. digiCamControl → **Settings → Webserver**: ติ๊ก **Use web server** และ **Allow interaction via web server** → ปิด/เปิดโปรแกรมใหม่ (เอกสารของ digiCamControl ระบุว่าต้อง restart)
+5. บนตู้ Windows โปรแกรมเปิด digiCamControl และเปิด web server ให้เอง (DEC-026) ข้ามข้อนี้ได้ — ทำเองเฉพาะเมื่อตั้ง `camera.digicam.exe` เป็น `""`: **Settings → Webserver**: ติ๊ก **Use web server** และ **Allow interaction via web server** → ปิด/เปิดโปรแกรมใหม่ (เอกสารของ digiCamControl ระบุว่าต้อง restart)
 6. ทดสอบในเบราว์เซอร์บนเครื่องตู้: `http://127.0.0.1:5513/?slc=get&param1=shutterspeed&param2=` → ต้องได้ค่าเช่น `1/125`
 
 ## 2. ดูค่าที่กล้องรองรับ

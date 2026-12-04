@@ -8,6 +8,7 @@ import type { Snapshot, UiEvent } from '../shared/types'
 import { loadConfig, type BoothConfig } from './config'
 import type { CameraDriver, CameraStatus } from './drivers/camera'
 import { DigicamCamera } from './drivers/camera/digicam'
+import { DigicamProgram } from './drivers/camera/digicamProgram'
 import { FrameCamera } from './drivers/camera/frameCamera'
 import { MockPaymentProvider, type PaymentProvider } from './drivers/payment'
 import { ServerPaymentProvider, type WebSocketLike } from './drivers/payment/server'
@@ -16,6 +17,7 @@ import { MockRelay, NoRelay } from './drivers/relay'
 import { FileLogger } from './logger'
 import { composeToFile } from './compose'
 import { BoothMachine } from './machine'
+import { Reporter, WatchedLogger } from './reporter'
 import { RendererRpc } from './rpc'
 import { FileSessionStore } from './session'
 import { RemoteServer } from './studio/remote'
@@ -49,8 +51,9 @@ function readConfig(): BoothConfig {
 
 const dataDir = app.getPath('userData')
 const sessionsDir = resolve(config.paths.sessionsDir || join(dataDir, 'sessions'))
-const logger = new FileLogger(config.paths.logsDir || join(dataDir, 'logs'))
-logger.prune(config.logRetentionDays)
+const fileLogger = new FileLogger(config.paths.logsDir || join(dataDir, 'logs'))
+fileLogger.prune(config.logRetentionDays)
+const logger = new WatchedLogger(fileLogger)
 
 // dev: the repo's Templates/ folder; installed: the copy inside the installer (resources/Templates, ISS-005).
 // paths.templatesDir in local.json replaces it, e.g. to add frames without a new installer
@@ -65,7 +68,18 @@ const SAFE_SEGMENT = /^[A-Za-z0-9_-]+$/
 const SAFE_FILE = /^[A-Za-z0-9_-]+\.jpg$/
 
 // DEC-016: DSLR via digiCamControl — live view frames are proxied through booth://liveview/
-const digicam = config.camera.driver === 'digicam' ? new DigicamCamera(config.camera.digicam) : null
+const digicam =
+  config.camera.driver === 'digicam' && config.mode !== 'studio'
+    ? new DigicamCamera({
+        ...config.camera.digicam,
+        logger,
+        // DEC-026: nobody watches a booth, so it opens digiCamControl, switches its web server on and restarts it when it hangs
+        program:
+          process.platform === 'win32' && config.camera.digicam.exe
+            ? new DigicamProgram({ exe: config.camera.digicam.exe, settings: ['StartMinimized', 'UseWebserver', 'AllowWebserverActions'], restartWhenStuck: true, logger })
+            : undefined
+      })
+    : null
 
 function createPayment(): PaymentProvider {
   if (config.payment.provider !== 'server') return new MockPaymentProvider({ autoPaySec: config.payment.mock.autoPaySec })
@@ -78,7 +92,7 @@ function createPayment(): PaymentProvider {
   })
 }
 
-function createMachine(): BoothMachine {
+function createMachine(payment: PaymentProvider, printer: MockPrinter): BoothMachine {
   const camera: CameraDriver =
     digicam ??
     new FrameCamera(
@@ -90,8 +104,8 @@ function createMachine(): BoothMachine {
   return new BoothMachine({
     config,
     camera,
-    printer: new MockPrinter(join(dataDir, 'mock-printer')),
-    payment: createPayment(),
+    printer,
+    payment,
     relay: config.relay.driver === 'none' ? new NoRelay() : new MockRelay(logger),
     store: new FileSessionStore(sessionsDir),
     logger,
@@ -250,7 +264,9 @@ async function main(): Promise<void> {
     return
   }
 
-  const machine = createMachine()
+  const payment = createPayment()
+  const printer = new MockPrinter(join(dataDir, 'mock-printer'))
+  const machine = createMachine(payment, printer)
   const push = (s: Snapshot) => {
     if (!win.isDestroyed()) win.webContents.send('booth:snapshot', s)
   }
@@ -259,7 +275,37 @@ async function main(): Promise<void> {
   ipcMain.on('booth:event', (_e, ev: UiEvent) => machine.dispatch(ev))
 
   await load()
+  if (digicam?.opts.program) {
+    digicam.watch()
+    app.on('before-quit', () => digicam.stop())
+  }
   await machine.start()
+
+  // ADM-4 / DEC-026: only a booth that takes real money reports; it has the server address and key already
+  if (config.mode === 'kiosk' && config.payment.provider === 'server') {
+    const ready = (p: Promise<{ ready: boolean; error?: string }>, name: string) => p.then((s) => (s.ready ? null : `${name}ไม่พร้อม: ${s.error ?? 'ไม่ทราบสาเหตุ'}`))
+    const reporter = new Reporter({
+      ...config.payment.server,
+      version: app.getVersion(),
+      state: () => machine.snapshot.state,
+      checks: {
+        ...(digicam?.opts.program ? { CAMERA: async () => digicam.problem } : {}),
+        PRINTER: () => ready(printer.status(), 'ปริ้นเตอร์'),
+        PAYMENT: () => ready(payment.health(), 'ระบบชำระเงิน')
+      },
+      logger
+    })
+    logger.onPaidFailure = (text) => reporter.incident(text)
+    reporter.start()
+    let told = false
+    app.on('before-quit', (e) => {
+      if (told) return
+      told = true
+      e.preventDefault()
+      void reporter.close().finally(() => app.quit())
+    })
+    win.on('session-end', () => void reporter.close()) // Windows is shutting down
+  }
 }
 
 app.on('window-all-closed', () => app.quit())

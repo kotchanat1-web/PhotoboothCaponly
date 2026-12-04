@@ -20,6 +20,15 @@ export function CheckDevices() {
   )
 }
 
+export function RecoverCamera() {
+  return (
+    <div className="screen">
+      <h1>{t.recovering}</h1>
+      <h2>{t.recoveringHint}</h2>
+    </div>
+  )
+}
+
 export function DeviceError({ s }: { s: Snapshot }) {
   return (
     <div className="screen">

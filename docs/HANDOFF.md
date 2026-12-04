@@ -1,4 +1,4 @@
-# HANDOFF — อัปเดตล่าสุด 2026-12-04
+# HANDOFF — อัปเดตล่าสุด 2026-12-05
 
 ## สถานะปัจจุบัน
 - **M1-1 เสร็จ (CHG-003)** — แอป Electron ใน `app/` เดินครบ flow ทั้งโหมด kiosk และ event ด้วยไดรเวอร์จำลอง (กล้อง/ปริ้นเตอร์/payment/รีเลย์)
@@ -12,7 +12,8 @@
 - **เว็บรับรูปของแขก (CHG-014, DEC-023)** — `gallery/` + อัปโหลดจากคอม + ป้าย QR — **ออนไลน์แล้ว (CHG-015)** ที่ https://photobooth-gallery.photobooth-payments.workers.dev, ลบรูปหลัง 30 วัน, รหัสอัปโหลดอยู่ใน local.json ของเครื่องนี้ (docs/GALLERY-SETUP.md) — docs/STUDIO-SETUP.md; **User ให้ทำโหมดนี้ก่อนเรื่องอื่น**
 - **คุมกล้องในโปรแกรม (CHG-017, DEC-024)** — เปิด/สั่ง digiCamControl เบื้องหลัง ใช้ได้ทั้ง Canon และ Nikon; **ยังไม่ได้ลองกับกล้องจริง**
 - **ตัวติดตั้งไฟล์เดียว (CHG-018, DEC-025)** — docs/INSTALLER.md; ชุดพร้อมใช้อยู่ที่ `D:\AI Project\Photobooth-Installer\` (มี `local.json` ที่มีรหัส ห้ามแจก); **ยังไม่ได้ลองบนเครื่องใหม่จริง**
-- PRD v1.11, DEC-001..025
+- **ตู้ดูแลกล้องเอง + แจ้งเตือน LINE (CHG-019, DEC-026)** — โค้ดเสร็จ; **ยังไม่ได้ deploy server และตั้ง LINE** (docs/ALERTS-SETUP.md)
+- PRD v1.12, DEC-001..026
 - Business rules (PRD หัวข้อ 4) ยังเป็นร่างเสนอ BR-01..07 — ยังไม่ล็อก 🔒 (โค้ดทำตามร่างไว้แล้ว: BR-01, BR-02, BR-05, BR-06)
 - เครื่องพัฒนา Windows ตอนนี้ (2026-12-04): `local.json` = โหมด `studio` งาน `demo`, โฟลเดอร์กล้อง `D:/EventPhotos/demo-camera`, รูปตัวอย่าง `D:/EventPhotos/demo-samples`; กลับโหมดตู้ = ลบ `"mode"`; เปิดโปรแกรมด้วย `start-photobooth.cmd`
 
@@ -26,7 +27,7 @@ git clone https://github.com/kotchanat1-web/PhotoboothCaponly.git
 cd PhotoboothCaponly\app
 npm install
 node node_modules/electron/install.js   # ISS-002
-npm test                                # 196/196 (CHG-018)
+npm test                                # 206/206 (CHG-019)
 npm run dev
 ```
 - ต้องติดตั้ง Node.js LTS (x64) และ Git for Windows ก่อน (เครื่องนี้: Node v22.23.2, npm 12.0.2)
@@ -48,6 +49,7 @@ npm run dev         # เปิดแอป
 - ปริ้นเตอร์จำลองคัดลอกไฟล์ตามจำนวนใบไปที่ `.../photobooth/mock-printer/`
 
 ## ทำเสร็จรอบล่าสุด
+- CHG-019: ตู้เปิด/รีสตาร์ต digiCamControl เอง, ตรวจกล้องก่อน QR, กู้กล้องกลางรอบ, รายงาน server ทุกนาที
 - CHG-018: ตัวติดตั้งไฟล์เดียว รวม digiCamControl และกรอบ; ปิด ISS-005, ISS-006
 - CHG-017: คุม digiCamControl จาก Photobooth, รูปเข้าคิวตามเวลากดชัตเตอร์, ลบรูปได้
 - CHG-015: deploy เว็บรับรูป + ทดสอบกับเว็บจริง
@@ -76,6 +78,8 @@ npm run dev         # เปิดแอป
 6. QR จ่ายเงิน / QR ดาวน์โหลด เป็นกล่องจำลอง — QR จริงต้องเพิ่ม library สร้าง QR (เสนอใน M2/M3)
 
 ## งานค้าง (เรียงตามความสำคัญ)
+- **CHG-019**: ลองกับ digiCamControl จริง (ปิด Photobooth ก่อน → เปิดโหมด kiosk driver `digicam` → log `camera.watch`), deploy server (migration 0002 ก่อน), User ตั้ง LINE
+- หน้าเว็บดูสถานะทุกตู้ (ADM dashboard, M4) — ข้อมูลอยู่ใน D1 `booth_status` แล้ว
 - **ต่อกล้องจริง (Canon/Nikon)**: ดู log `camera.state` ready, `camera.setting_fixed`, แล้วกดชัตเตอร์ที่ตัวกล้อง → `studio.photo_added`; ถ่ายรัว 5 รูปแล้วกดคิวถัดไปทันที → ต้องอยู่คิวเดิมครบ
 - **ลองกับ iPad จริง**: ต่อ Wi-Fi วงเดียวกับคอม เปิดที่อยู่ในหน้าตั้งค่า (ถ้าเปิดไม่ได้ ตรวจ Windows Firewall ของ Photobooth/Electron พอร์ต 8088)
 - **studio รอบ 2**: ไดรเวอร์พิมพ์ DNP DS-RX1 ผ่าน driver Windows (4×6, 2×6 ตัดครึ่ง — ต้องลองกับเครื่องจริง; เครื่องพัฒนาปิด Print Spooler อยู่), สถานะกระดาษ, timeout ถ้าปริ้นเตอร์ค้าง

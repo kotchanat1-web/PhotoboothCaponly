@@ -1,8 +1,7 @@
-import { execFile, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
-import { dirname, join, win32 } from 'node:path'
+import { win32 } from 'node:path'
 import { EXPOSURE, type CameraInfo, type ExposureKey } from '../../shared/studio'
+import { DigicamProgram } from '../drivers/camera/digicamProgram'
 import type { Logger } from '../logger'
 
 // DEC-024: digiCamControl talks to the camera, this program runs it in the background.
@@ -27,26 +26,21 @@ export interface TetherDeps {
 
 const PIPE = '\\\\.\\pipe\\DCCPipe'
 const REPLY_MS = 8000
-/** digiCamControl needs a while to start and find the camera; do not start a second one meanwhile */
-const START_MS = 40_000
 const DETAILS_EVERY = 4
 
 export class Tether {
   private info_: CameraInfo
   private timer: ReturnType<typeof setTimeout> | null = null
   private stopped = false
-  private launchedAt = -Infinity
-  /** digiCamControl is open but has not answered since then */
-  private silentSince: number | null = null
   private ticks = 0
   /** the pipe serves one caller at a time */
   private line: Promise<unknown> = Promise.resolve()
   private readonly folder: string
-  private readonly now: () => number
+  private readonly program: DigicamProgram
 
   constructor(private d: TetherDeps) {
     this.folder = win32.normalize(d.folder)
-    this.now = d.now ?? Date.now
+    this.program = new DigicamProgram({ ...d, settings: ['StartMinimized'] })
     this.info_ = { state: d.exe === '' ? 'off' : 'starting', name: null, exposure: {}, lost: false, error: null }
   }
 
@@ -74,10 +68,10 @@ export class Tether {
     let cameras: unknown
     try {
       cameras = await this.command('list cameras')
-      this.silentSince = null
+      this.program.answered()
     } catch (e) {
-      if (!(e instanceof Refused)) return this.notAnswering()
-      this.silentSince = null
+      if (!(e instanceof Refused)) return this.update({ state: await this.program.notAnswering(), name: null, exposure: {} })
+      this.program.answered()
       return this.update({ state: 'no_camera', name: null, exposure: {} })
     }
     if (!Array.isArray(cameras) || cameras.length === 0) return this.update({ state: 'no_camera', name: null, exposure: {} })
@@ -161,33 +155,6 @@ export class Tether {
     return out
   }
 
-  // ------------------------------------------------------------------------------------------ running digiCamControl
-
-  private async notAnswering(): Promise<void> {
-    const gone = { name: null, exposure: {} }
-    if (!existsSync(this.d.exe)) return this.update({ state: 'not_installed', ...gone })
-    const now = this.now()
-    if (await (this.d.isRunning ?? processRunning)()) {
-      // open but silent: starting up, closing down, or hung
-      this.silentSince ??= now
-      return this.update({ state: now - this.silentSince < START_MS ? 'starting' : 'stuck', ...gone })
-    }
-    this.silentSince = null
-    if (now - this.launchedAt >= START_MS) {
-      this.launchedAt = now
-      this.d.logger.log('info', 'camera.program_started')
-      ;(this.d.launch ?? (() => this.launch()))()
-    }
-    this.update({ state: 'starting', ...gone })
-  }
-
-  private launch(): void {
-    startMinimized(this.d.settingsFile ?? join(process.env['ProgramData'] ?? 'C:\\ProgramData', 'digiCamControl', 'settings.json'), this.d.logger)
-    const p = spawn(this.d.exe, [], { detached: true, stdio: 'ignore', cwd: win32.dirname(win32.normalize(this.d.exe)) })
-    p.on('error', (e) => this.d.logger.log('error', 'camera.program_failed', { error: String(e) }))
-    p.unref()
-  }
-
   private update(change: Partial<CameraInfo>): void {
     const before = this.info_
     const next = { ...before, ...change }
@@ -253,28 +220,6 @@ function exchange(pipe: string, message: string): Promise<string> {
     s.on('data', (d: string) => (out += d))
     s.on('error', (e) => (out ? ok(out) : fail(e)))
     s.on('close', () => (out ? ok(out) : fail(new Error('digiCamControl closed the connection'))))
-  })
-}
-
-/** Its window should not cover the staff screen. Only this one value is touched. */
-export function startMinimized(file: string, logger: Logger): void {
-  try {
-    if (!existsSync(file)) {
-      // never opened on this PC: it fills in the rest by itself (tried with 2.1.7)
-      mkdirSync(dirname(file), { recursive: true })
-      return writeFileSync(file, '{ "StartMinimized": true }')
-    }
-    const text = readFileSync(file, 'utf8')
-    const next = text.replace(/("StartMinimized"\s*:\s*)false/, '$1true')
-    if (next !== text) writeFileSync(file, next)
-  } catch (e) {
-    logger.log('warn', 'camera.start_minimized_failed', { error: String(e) })
-  }
-}
-
-function processRunning(): Promise<boolean> {
-  return new Promise((ok) => {
-    execFile('tasklist', ['/FI', 'IMAGENAME eq CameraControl.exe', '/FO', 'CSV', '/NH'], { windowsHide: true }, (_e, out) => ok(/CameraControl\.exe/i.test(out ?? '')))
   })
 }
 

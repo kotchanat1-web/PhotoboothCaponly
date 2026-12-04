@@ -196,6 +196,7 @@ export class BoothMachine {
     if (state === 'Idle') void this.onIdle()
     if (state === 'CheckDevices') void this.checkDevices(epoch)
     if (state === 'Shooting') void this.shoot(epoch)
+    if (state === 'RecoverCamera') void this.recoverCamera(epoch)
     if (state === 'Compose') void this.compose(epoch)
     if (state === 'Print') void this.print(epoch)
   }
@@ -291,6 +292,10 @@ export class BoothMachine {
     const epoch = this.epoch
     const rec = this.record
     if (!rec) return this.fail('NO_SESSION', 'ไม่มี session', false)
+    // BR-01: the check at the first touch may be minutes old — look once more before money can move (DEC-026)
+    const notReady = await this.devicesProblem()
+    if (epoch !== this.epoch) return
+    if (notReady) return this.fail(notReady.code, notReady.message, false)
     try {
       const charge = await this.d.payment.createCharge({
         amount,
@@ -321,6 +326,17 @@ export class BoothMachine {
     } catch (e) {
       if (epoch !== this.epoch) return
       this.fail('PAYMENT_CREATE_FAILED', `สร้าง QR ไม่สำเร็จ: ${String(e)}`, false)
+    }
+  }
+
+  private async devicesProblem(): Promise<{ code: string; message: string } | null> {
+    const cam = await this.safeDetect()
+    if (!cam.ready) return { code: 'CAMERA_NOT_READY', message: `กล้องไม่พร้อม: ${cam.error ?? 'unknown'}` }
+    try {
+      const p = await this.d.printer.status()
+      return p.ready ? null : { code: 'PRINTER_NOT_READY', message: `ปริ้นเตอร์ไม่พร้อม: ${p.error ?? 'unknown'}` }
+    } catch (e) {
+      return { code: 'PRINTER_NOT_READY', message: `ปริ้นเตอร์ไม่พร้อม: ${String(e)}` }
     }
   }
 
@@ -455,10 +471,28 @@ export class BoothMachine {
     this.d.logger.log('error', 'capture.failed', { attempt: this.shotAttempt, error })
     if (this.shotAttempt < this.d.config.capture.retries) {
       this.shotAttempt++
-      this.enter('Countdown')
+      this.enter('RecoverCamera')
       return
     }
     this.fail('CAPTURE_FAILED', `ถ่ายภาพไม่สำเร็จ: ${error}`, this.isPaid())
+  }
+
+  /** BR-02 / DEC-026: the customer has paid — make sure the camera works again before counting down once more. */
+  private async recoverCamera(epoch: number): Promise<void> {
+    let cam = await this.safeDetect()
+    // answering but failing again: the program between us and the camera may be the problem
+    if ((!cam.ready || this.shotAttempt > 1) && this.d.camera.recover && epoch === this.epoch) {
+      try {
+        cam = await this.d.camera.recover()
+      } catch (e) {
+        cam = { ready: false, error: String(e) }
+      }
+    }
+    if (!cam.ready && epoch === this.epoch) cam = await this.detectCameraWithRecovery(epoch)
+    if (epoch !== this.epoch) return
+    if (!cam.ready) return this.fail('CAPTURE_FAILED', `กู้กล้องไม่สำเร็จ: ${cam.error ?? 'unknown'}`, this.isPaid())
+    this.note('camera.recovered')
+    this.enter('Countdown')
   }
 
   private isPaid(): boolean {
@@ -497,6 +531,7 @@ export class BoothMachine {
       Instruction: t.instruction,
       Countdown: this.d.config.capture.countdownSec,
       Shooting: t.shooting,
+      RecoverCamera: t.recoverCamera,
       Review: t.review,
       Compose: t.compose,
       Print: t.print,
@@ -562,6 +597,8 @@ export class BoothMachine {
         return this.enter('Shooting')
       case 'Shooting':
         return this.captureFailed('capture timeout')
+      case 'RecoverCamera':
+        return this.fail('CAPTURE_FAILED', 'กู้กล้องไม่ทันเวลา', this.isPaid())
       case 'Review':
         return this.acceptShot()
       case 'Compose':
