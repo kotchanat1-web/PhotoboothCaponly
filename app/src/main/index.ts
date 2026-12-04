@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { ExposureKey, StudioCommand, StudioState } from '../shared/studio'
+import type { ExposureKey, PrintSize, StudioCommand, StudioState } from '../shared/studio'
 import type { Snapshot, UiEvent } from '../shared/types'
 import { loadConfig, type BoothConfig } from './config'
 import type { CameraDriver, CameraStatus } from './drivers/camera'
@@ -14,7 +14,8 @@ import { DigicamProgram } from './drivers/camera/digicamProgram'
 import { FrameCamera } from './drivers/camera/frameCamera'
 import { MockPaymentProvider, type PaymentProvider } from './drivers/payment'
 import { ServerPaymentProvider, type WebSocketLike } from './drivers/payment/server'
-import { MockPrinter } from './drivers/printer'
+import { MockPrinter, type PrinterDriver } from './drivers/printer'
+import { WindowsPrinter } from './drivers/printer/windows'
 import { MockRelay, NoRelay } from './drivers/relay'
 import { FileLogger } from './logger'
 import { composeToFile } from './compose'
@@ -89,6 +90,21 @@ const cameraExe = app.isPackaged ? join(process.resourcesPath, 'camera', 'Photob
 const cameraProgram = config.camera.driver === 'builtin' && config.mode !== 'studio' ? new CameraProgram({ exe: cameraExe, logger }) : null
 const builtin = cameraProgram ? new BuiltinCamera({ ...config.camera.digicam, program: cameraProgram }) : null
 
+// DEC-028: built by scripts/build-print.mjs
+const mockPrinter = new MockPrinter(join(dataDir, 'mock-printer'))
+const windowsPrinter =
+  config.printer.driver === 'mock' || process.platform !== 'win32'
+    ? null
+    : new WindowsPrinter({
+        exe: app.isPackaged ? join(process.resourcesPath, 'print', 'PhotoboothPrint.exe') : join(app.getAppPath(), 'vendor', 'print', 'PhotoboothPrint.exe'),
+        file: join(dataDir, 'printer.json'),
+        logger,
+        // a booth that takes real money must not "print" into files because nobody chose a printer (BR-01)
+        fallback: config.printer.driver === 'auto' && !(config.mode === 'kiosk' && config.payment.provider === 'server') ? mockPrinter : undefined,
+        toFileDir: process.env['PHOTOBOOTH_PRINT_TO'] || undefined
+      })
+const printer: PrinterDriver = windowsPrinter ?? mockPrinter
+
 function createPayment(): PaymentProvider {
   if (config.payment.provider !== 'server') return new MockPaymentProvider({ autoPaySec: config.payment.mock.autoPaySec })
   return new ServerPaymentProvider({
@@ -100,7 +116,7 @@ function createPayment(): PaymentProvider {
   })
 }
 
-function createMachine(payment: PaymentProvider, printer: MockPrinter): BoothMachine {
+function createMachine(payment: PaymentProvider): BoothMachine {
   const camera: CameraDriver =
     builtin ??
     digicam ??
@@ -133,7 +149,7 @@ function createStudio(): Studio {
     config: config.studio,
     eventDir: join(dataDir, 'events', config.studio.eventId),
     templates: loaded.templates,
-    printer: new MockPrinter(join(dataDir, 'mock-printer')),
+    printer,
     logger,
     previewUrl: (id) => `booth://template/${encodeURIComponent(id)}/preview.png`
   })
@@ -259,6 +275,15 @@ async function main(): Promise<void> {
     ipcMain.handle('studio:camera', () => tether.info)
     ipcMain.handle('studio:camera-set', (_e, key: ExposureKey, value: string) => tether.setExposure(key, value))
     ipcMain.handle('studio:camera-shoot', () => tether.shoot())
+    ipcMain.handle('studio:printer', () => windowsPrinter?.info() ?? { name: null, printers: [], error: 'ตั้งไว้ให้พิมพ์ลงไฟล์ (printer.driver)', forms: { '4x6': null, '2x6': null } })
+    ipcMain.handle('studio:printer-choose', async (_e, name: string | null) => {
+      windowsPrinter?.choose(name)
+      await studio.printerChanged()
+      return windowsPrinter?.info()
+    })
+    const answer = (p: Promise<void> | undefined) => p?.then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e))) ?? null
+    ipcMain.handle('studio:printer-setup', (_e, size: PrintSize) => answer(windowsPrinter?.setup(size, win.getNativeWindowHandle().readBigUInt64LE().toString())))
+    ipcMain.handle('studio:printer-test', (_e, size: PrintSize) => answer(windowsPrinter?.test(size)))
     ipcMain.handle('studio:share', () => share.info)
     ipcMain.handle('studio:set-hidden', (_e, queue: number, hidden: boolean) => share.setHidden(queue, hidden))
     ipcMain.handle('studio:save-sign', async () => {
@@ -284,8 +309,7 @@ async function main(): Promise<void> {
   }
 
   const payment = createPayment()
-  const printer = new MockPrinter(join(dataDir, 'mock-printer'))
-  const machine = createMachine(payment, printer)
+  const machine = createMachine(payment)
   const push = (s: Snapshot) => {
     if (!win.isDestroyed()) win.webContents.send('booth:snapshot', s)
   }

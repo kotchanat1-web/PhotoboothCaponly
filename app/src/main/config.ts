@@ -44,7 +44,8 @@ export interface BoothConfig {
       exposure: { shutterspeed: string; aperture: string; iso: string; whitebalance: string }
     }
   }
-  printer: { driver: 'mock' }
+  /** auto = the printer chosen on the setup page (DEC-028), files until one is chosen; windows = never files; mock = always files */
+  printer: { driver: 'auto' | 'windows' | 'mock' }
   /**
    * provider "server" = our payment server (DEC-018): QR expiry is set by the server (QR_EXPIRY_SEC);
    * boothId/boothKey come from `npm run add-booth` in server/ and belong in local.json only (secret).
@@ -139,6 +140,7 @@ export function validateConfig(c: BoothConfig): string[] {
   if (!(c.capture.countdownSec > 0)) errors.push('capture.countdownSec must be > 0')
   if (!Number.isInteger(c.capture.maxRetakes) || c.capture.maxRetakes < 0) errors.push('capture.maxRetakes must be an integer >= 0')
   if (!(c.payment.qrExpirySec > 0)) errors.push('payment.qrExpirySec must be > 0')
+  if (!['auto', 'windows', 'mock'].includes(c.printer.driver)) errors.push('printer.driver must be "auto", "windows" or "mock"')
   if (c.payment.provider !== 'mock' && c.payment.provider !== 'server') errors.push('payment.provider must be "mock" or "server"')
   if (c.payment.provider === 'server') {
     const s = c.payment.server

@@ -1,6 +1,6 @@
 {
   "name": "photobooth",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Photobooth kiosk/event app (PRD v1.2)",
   "main": "out/main/index.js",
@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "build:camera": "node scripts/build-camera.mjs",
-    "dist:win": "node scripts/build-camera.mjs && electron-vite build && electron-builder --win"
+    "build:print": "node scripts/build-print.mjs",
+    "dist:win": "node scripts/build-camera.mjs && node scripts/build-print.mjs && electron-vite build && electron-builder --win"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.1.1",
@@ -54,6 +55,10 @@
       {
         "from": "vendor/camera",
         "to": "camera"
+      },
+      {
+        "from": "vendor/print",
+        "to": "print"
       }
     ],
     "win": {

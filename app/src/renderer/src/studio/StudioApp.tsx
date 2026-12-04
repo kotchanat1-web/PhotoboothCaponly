@@ -5,6 +5,7 @@ import {
   parseQueue,
   summarizeQueues,
   type CameraInfo,
+  type PrinterInfo,
   type ExposureKey,
   type JobStatus,
   type QueueSummary,
@@ -278,6 +279,66 @@ function QueuePhotos({ s, group, share, reload }: { s: StudioState; group: Queue
   )
 }
 
+function Printer() {
+  const [p, setP] = useState<PrinterInfo | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const load = useCallback(() => void window.booth.studio.printer().then(setP), [])
+  useEffect(load, [load])
+  const act = async (what: string, job: Promise<string | null>) => {
+    setBusy(what)
+    setError(await job.catch(String))
+    setBusy(null)
+    load()
+  }
+  if (!p) return null
+  const names = p.name && !p.printers.includes(p.name) ? [p.name, ...p.printers] : p.printers
+  return (
+    <>
+      <h2 className="st-gap">ปริ้นเตอร์</h2>
+      <select
+        aria-label="ปริ้นเตอร์"
+        disabled={busy !== null}
+        value={p.name ?? ''}
+        onChange={(e) => {
+          setError(null)
+          void window.booth.studio.choosePrinter(e.target.value || null).then(setP)
+        }}
+      >
+        <option value="">ยังไม่เลือก (พิมพ์ลงไฟล์เพื่อทดสอบ)</option>
+        {names.map((n) => (
+          <option key={n}>{n}</option>
+        ))}
+      </select>
+      {p.name &&
+        (['4x6', '2x6'] as const).map((size) => {
+          const f = p.forms[size]
+          return (
+            <div key={size} className="st-paper">
+              <strong>{size === '4x6' ? 'รูป 4×6' : 'รูป 2×6 (ตัดครึ่งแผ่น)'}</strong>
+              <p className={f?.ok ? '' : 'st-pick'}>
+                {!f
+                  ? size === '4x6'
+                    ? 'ยังไม่ได้ตั้ง กดตั้งค่าแล้วเลือกกระดาษ 4×6 แบบไม่มีขอบ'
+                    : 'ยังไม่ได้ตั้ง กดตั้งค่าแล้วเลือกกระดาษ 4×6 และเปิดตัดครึ่ง (2inch cut)'
+                  : f.ok
+                    ? `กระดาษ ${f.paper}`
+                    : `กระดาษ ${f.paper} (${f.width}×${f.height} นิ้ว) ไม่ใช่ 4×6 รูปจะออกขนาดจริงอยู่กลางแผ่น`}
+              </p>
+              <button disabled={busy !== null} onClick={() => void act(`setup${size}`, window.booth.studio.setupPrinter(size))}>
+                {busy === `setup${size}` ? 'เปิดหน้าตั้งค่าอยู่' : 'ตั้งค่า'}
+              </button>{' '}
+              <button disabled={busy !== null} onClick={() => void act(`test${size}`, window.booth.studio.testPrint(size))}>
+                {busy === `test${size}` ? 'กำลังพิมพ์' : 'พิมพ์ทดสอบ 1 แผ่น'}
+              </button>
+            </div>
+          )
+        })}
+      {(error ?? p.error) && <p className="st-warn">{error ?? p.error}</p>}
+    </>
+  )
+}
+
 function Setup({ s, share }: { s: StudioState; share: ShareInfo | null }) {
   const [remote, setRemote] = useState<RemoteInfo | null>(null)
   const load = useCallback(() => void window.booth.studio.remote().then(setRemote), [])
@@ -317,6 +378,7 @@ function Setup({ s, share }: { s: StudioState; share: ShareInfo | null }) {
         ) : (
           <p className="st-pick">ยังไม่ได้ตั้งค่า รูปจะไม่ขึ้นเว็บ ดู docs/GALLERY-SETUP.md</p>
         )}
+        <Printer />
       </section>
       <section>
         <h2>กรอบของงานนี้</h2>
@@ -362,7 +424,7 @@ function Jobs({ s }: { s: StudioState }) {
       </div>
       <div className="st-joblist">
         {jobs.map((j) => (
-          <JobRow key={j.id} j={j} maxCopies={s.maxCopies} />
+          <JobRow key={j.id} j={j} maxCopies={s.maxCopies} stuck={!s.printer.ready} />
         ))}
         {jobs.length === 0 && <div className="fp-empty">{find ? 'ไม่พบเลขคิวนี้' : 'ยังไม่มีงานพิมพ์'}</div>}
       </div>
@@ -370,7 +432,7 @@ function Jobs({ s }: { s: StudioState }) {
   )
 }
 
-function JobRow({ j, maxCopies }: { j: StudioJob; maxCopies: number }) {
+function JobRow({ j, maxCopies, stuck }: { j: StudioJob; maxCopies: number; stuck: boolean }) {
   const [error, setError] = useState<string | null>(null)
   const act = (cmd: StudioCommand) => void run(cmd).then((r) => setError(r.ok ? null : r.error))
   const done = ['printed', 'failed', 'cancelled'].includes(j.status)
@@ -389,7 +451,7 @@ function JobRow({ j, maxCopies }: { j: StudioJob; maxCopies: number }) {
           {j.status === 'printed' ? 'พิมพ์เพิ่ม 1 ใบ' : `พิมพ์ ${j.copies} ใบ`}
         </button>
       )}
-      {['composing', 'waiting', 'failed'].includes(j.status) && <button onClick={() => act({ type: 'cancel', jobId: j.id })}>ยกเลิก</button>}
+      {(['composing', 'waiting', 'failed'].includes(j.status) || (j.status === 'printing' && stuck)) && <button onClick={() => act({ type: 'cancel', jobId: j.id })}>ยกเลิก</button>}
     </div>
   )
 }

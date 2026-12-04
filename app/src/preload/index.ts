@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { CameraInfo, ExposureKey, RemoteInfo, ShareInfo, StudioCommand, StudioResult, StudioState } from '../shared/studio'
+import type { CameraInfo, ExposureKey, PrinterInfo, PrintSize, RemoteInfo, ShareInfo, StudioCommand, StudioResult, StudioState } from '../shared/studio'
 import type { BoothMode, RpcMethod, Snapshot, UiEvent } from '../shared/types'
 
 type RpcHandler = () => Promise<unknown>
@@ -31,6 +31,11 @@ const api = {
     /** both answer with an error text, or null when it worked */
     setExposure: (key: ExposureKey, value: string): Promise<string | null> => ipcRenderer.invoke('studio:camera-set', key, value),
     shoot: (): Promise<string | null> => ipcRenderer.invoke('studio:camera-shoot'),
+    printer: (): Promise<PrinterInfo> => ipcRenderer.invoke('studio:printer'),
+    choosePrinter: (name: string | null): Promise<PrinterInfo> => ipcRenderer.invoke('studio:printer-choose', name),
+    /** both answer with an error text, or null when it worked; setup resolves when the driver's window is closed */
+    setupPrinter: (size: PrintSize): Promise<string | null> => ipcRenderer.invoke('studio:printer-setup', size),
+    testPrint: (size: PrintSize): Promise<string | null> => ipcRenderer.invoke('studio:printer-test', size),
     share: (): Promise<ShareInfo> => ipcRenderer.invoke('studio:share'),
     setHidden: (queue: number, hidden: boolean): Promise<void> => ipcRenderer.invoke('studio:set-hidden', queue, hidden),
     /** writes the QR sign and shows it in Explorer */

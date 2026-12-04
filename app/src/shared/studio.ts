@@ -143,6 +143,24 @@ export interface CameraInfo {
   error: string | null
 }
 
+export type PrintSize = '4x6' | '2x6'
+export interface PaperForm {
+  paper: string
+  /** inches */
+  width: number
+  height: number
+  /** it is 4x6 photo paper */
+  ok: boolean
+}
+/** The printer chosen on this PC (DEC-028). */
+export interface PrinterInfo {
+  name: string | null
+  printers: string[]
+  error: string | null
+  /** null = the driver's own default */
+  forms: Record<PrintSize, PaperForm | null>
+}
+
 /** The guest page (DEC-023), shown on the PC. */
 export interface ShareInfo {
   /** link behind the event's QR code; null = sharing is not set up */

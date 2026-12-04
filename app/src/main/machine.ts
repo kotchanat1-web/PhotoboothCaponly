@@ -652,7 +652,11 @@ export class BoothMachine {
     const rec = this.record
     if (!rec?.print) return this.fail('NO_PRINT_FILE', 'ไม่มีไฟล์สำหรับพิมพ์', this.isPaid())
     try {
-      await this.d.printer.print(join(this.d.store.sessionDir(rec), rec.print.file), rec.print.copies)
+      await this.d.printer.print(join(this.d.store.sessionDir(rec), rec.print.file), rec.print.copies, {
+        size: rec.print.file.endsWith('2x6.jpg') ? '2x6' : '4x6',
+        // before this screen gives up, so the pictures do not come out in front of the next customer
+        timeoutMs: Math.max(1, this.d.config.timeoutsSec.print - 10) * 1000
+      })
       if (epoch !== this.epoch) return
       rec.print.status = 'printed'
       this.note('print.ok', `${rec.print.copies} copies`)

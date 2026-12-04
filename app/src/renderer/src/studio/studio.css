@@ -48,6 +48,8 @@
 .st-setup h2 { font-size: 20px; font-weight: 700; opacity: 1; }
 .st-setup code { display: block; width: fit-content; font-size: 24px; opacity: 1; background: #151718; padding: 8px 14px; border-radius: 6px; margin: 6px 0; user-select: text; -webkit-user-select: text; }
 .st-setup .st-gap { margin-top: 30px; }
+.st-setup select { max-width: 100%; }
+.st-paper { margin-top: 14px; }
 .st-link { color: var(--dim); font-size: 13px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .st-framelist { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
 .studio .st-framelist button { padding: 8px; display: grid; gap: 6px; justify-items: center; align-content: space-between; font-size: 14px; }

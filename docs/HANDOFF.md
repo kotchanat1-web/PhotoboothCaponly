@@ -14,7 +14,8 @@
 - **ตัวติดตั้งไฟล์เดียว (CHG-018, DEC-025)** — docs/INSTALLER.md; ชุดพร้อมใช้อยู่ที่ `D:\AI Project\Photobooth-Installer\` (มี `local.json` ที่มีรหัส ห้ามแจก); **ยังไม่ได้ลองบนเครื่องใหม่จริง**
 - **ตู้ดูแลกล้องเอง + แจ้งเตือน LINE (CHG-019, DEC-026)** — โค้ดเสร็จ; **ยังไม่ได้ deploy server และตั้ง LINE** (docs/ALERTS-SETUP.md)
 - **ตัวคุมกล้องของเราเอง (CHG-021, DEC-027)** — แทน digiCamControl ได้ทั้งสองโหมด เปิดใช้ด้วย `studio.camera` / `camera.driver` = `"builtin"` (docs/CAMERA-BUILTIN.md); **ยังไม่ได้ลองกับกล้องจริง ค่าเริ่มต้นยังเป็น digiCamControl**
-- PRD v1.13, DEC-001..027
+- **พิมพ์ผ่าน Windows (CHG-022, DEC-028)** — เลือกปริ้นเตอร์ในหน้าตั้งค่าของโหมด studio (docs/PRINTER-SETUP.md); ลองกับ Print to PDF แล้ว **ยังไม่ได้ลองเครื่องจริง**
+- PRD v1.14, DEC-001..028
 - Business rules (PRD หัวข้อ 4) ยังเป็นร่างเสนอ BR-01..07 — ยังไม่ล็อก 🔒 (โค้ดทำตามร่างไว้แล้ว: BR-01, BR-02, BR-05, BR-06)
 - เครื่องพัฒนา Windows ตอนนี้ (2026-12-04): `local.json` = โหมด `studio` งาน `demo`, โฟลเดอร์กล้อง `D:/EventPhotos/demo-camera`, รูปตัวอย่าง `D:/EventPhotos/demo-samples`; กลับโหมดตู้ = ลบ `"mode"`; เปิดโปรแกรมด้วย `start-photobooth.cmd`
 
@@ -29,7 +30,8 @@ cd PhotoboothCaponly\app
 npm install
 node node_modules/electron/install.js   # ISS-002
 npm run build:camera                    # ต้องมี digiCamControl 2.1.7 ในเครื่องพัฒนา (CHG-021)
-npm test                                # 226/226 (CHG-021)
+npm run build:print                     # ตัวสั่งพิมพ์ (CHG-022)
+npm test                                # 232/232 (CHG-022)
 npm run dev
 ```
 - ต้องติดตั้ง Node.js LTS (x64) และ Git for Windows ก่อน (เครื่องนี้: Node v22.23.2, npm 12.0.2)
@@ -51,6 +53,7 @@ npm run dev         # เปิดแอป
 - ปริ้นเตอร์จำลองคัดลอกไฟล์ตามจำนวนใบไปที่ `.../photobooth/mock-printer/`
 
 ## ทำเสร็จรอบล่าสุด
+- CHG-022: พิมพ์ออกเครื่องปริ้นท์จริงผ่านไดรเวอร์ Windows + หน้าเลือกปริ้นเตอร์ + พิมพ์ทดสอบ
 - CHG-021: ตัวคุมกล้องในโปรแกรมเราเอง ทดสอบด้วยกล้องจำลองทั้งโหมด Event และตู้
 - CHG-020: ลองโหมดตู้กับ digiCamControl จริง (ไม่มีกล้อง) ผ่าน หลังแก้ ISS-009
 - CHG-019: ตู้เปิด/รีสตาร์ต digiCamControl เอง, ตรวจกล้องก่อน QR, กู้กล้องกลางรอบ, รายงาน server ทุกนาที

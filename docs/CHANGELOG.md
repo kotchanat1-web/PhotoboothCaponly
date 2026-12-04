@@ -2,6 +2,16 @@
 
 > รายการใหม่อยู่บนสุด (RULES หัวข้อ 11)
 
+### CHG-022 | 2026-12-05 | พิมพ์ออกเครื่องปริ้นท์จริงผ่าน Windows (0.4.0)
+- คำขอ: "มีอะไรที่ทำอีกตอนยังไม่มีกล้องกับเครื่องปริ้นท์มั้ย" → "ระบบสั่งพิมพ์"
+- อ้างอิง: DEC-028, PRN-1, PRN-3, PRN-4, PRN-5, PRN-9, BR-01
+- ไฟล์ที่สร้างใหม่: `app/print/PhotoboothPrint.cs`, `app/scripts/build-print.mjs`, `app/src/main/drivers/printer/windows.ts`, `app/tests/windowsPrinter.test.ts`, `docs/PRINTER-SETUP.md`
+- ไฟล์ที่แก้: `printer/index.ts` (`PrintOptions`), `studio.ts` (ตรวจปริ้นเตอร์ทุก 15 วินาที, ยกเลิกงานที่ค้าง), `machine.ts`, `index.ts`, `config.ts` + `default.json` (`printer.driver: auto`, `timeoutsSec.print` 180), `preload`, `shared/studio.ts`, `StudioApp.tsx` (หน้าเลือกปริ้นเตอร์), `package.json` (`build:print`, 0.4.0), tests
+- ทดสอบ: 232/232 ✅ (+6), `tsc` ✅; Print to PDF จริง: ขนาดจริง 4×6 กลางกระดาษ Letter, กระดาษ 6.15×4.13 เต็มแผ่น, 2×6 สองแถบแบ่งกลาง, 2 ใบ = 2 หน้า, งานที่ถูกพักแจ้งบนจอและยกเลิกออกจากคิว Windows ได้; โปรแกรมที่แพ็กแล้วครบวงจรในโหมด Event ✅
+- เปิดบริการ Print Spooler ของเครื่องพัฒนา (เดิมปิดอยู่) โดย User อนุญาต
+- ⏳ ยังไม่ได้ทดสอบ: DNP DS-RX1 หรือเครื่องจริงใดๆ (ตัดครึ่ง, สี, ขอบ, ข้อความกระดาษหมด), โหมดตู้กับเครื่องจริง
+- อนุมัติโดย: User
+
 ### CHG-021 | 2026-12-05 | ตัวคุมกล้องในโปรแกรมเราเอง ไม่ต้องใช้ digiCamControl (0.3.0)
 - คำขอ: "เราสามารถจะเอาการทำงานของ digicamcontrol รุ่นนี้มาเป็นของเราเลยได้มั้ย โดยที่ไม่ต้องติดตั้งหรือ ใช้ร่วม" → "ทำเลย"
 - อ้างอิง: DEC-027, CAM-1, CAM-7, CAM-9

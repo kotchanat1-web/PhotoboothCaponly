@@ -42,6 +42,7 @@ export interface StudioDeps {
   now?: () => number
 }
 
+const PRINTER_WATCH_MS = 15_000
 const THUMB = 600
 const PREVIEW = 900
 const JOB_THUMB = 240
@@ -69,6 +70,8 @@ export class Studio {
   private scanning = false
   private composing = false
   private printing = false
+  /** the job that is at the printer */
+  private atPrinter: { job: string; abort: AbortController } | null = null
   private stopped = false
   private writeError = false
   private readonly compose: NonNullable<StudioDeps['compose']>
@@ -104,6 +107,12 @@ export class Studio {
       if (!this.stopped) this.later(() => void loop(), this.d.config.pollMs)
     }
     void loop()
+    // staff should know about an empty or unplugged printer before the next guest stands there
+    const watch = async () => {
+      if (!this.printing) await this.checkPrinter()
+      if (!this.stopped) this.later(() => void watch(), PRINTER_WATCH_MS)
+    }
+    void watch()
     void this.runCompose()
     void this.runPrint()
   }
@@ -197,6 +206,11 @@ export class Studio {
           return this.reprint(cmd.jobId, cmd.copies)
         case 'cancel': {
           const j = this.job(cmd.jobId)
+          // a job that waits for paper or a cable can be given up, one that is coming out cannot
+          if (j?.status === 'printing' && this.atPrinter?.job === j.id && !this.printerState.ready) {
+            this.atPrinter.abort.abort()
+            return { ok: true }
+          }
           if (!j || !['composing', 'waiting', 'failed'].includes(j.status)) return { ok: false, error: 'งานนี้ยกเลิกไม่ได้แล้ว' }
           j.status = 'cancelled'
           this.changed('studio.job_cancelled', { job: j.id })
@@ -416,14 +430,7 @@ export class Studio {
       for (;;) {
         const next = () => (this.stopped || this.s.paused ? undefined : this.s.jobs.find((x) => x.status === 'waiting'))
         if (!next()) return
-        const st = await this.d.printer.status().catch((e: unknown) => ({ ready: false, error: String(e) }))
-        const error = st.ready ? null : (st.error ?? 'ไม่ทราบสาเหตุ')
-        if (st.ready !== this.printerState.ready || error !== this.printerState.error) {
-          this.printerState = { ready: st.ready, error }
-          this.d.logger.log(st.ready ? 'info' : 'error', 'studio.printer', { ready: st.ready, error })
-          this.emitSoon()
-        }
-        if (!st.ready) {
+        if (!(await this.checkPrinter())) {
           if (this.printRetry) clearTimeout(this.printRetry)
           if (!this.stopped) this.printRetry = setTimeout(() => void this.runPrint(), this.d.printerRetryMs ?? 5000)
           return
@@ -432,8 +439,14 @@ export class Studio {
         if (!j) return
         j.status = 'printing'
         this.changed('studio.job_printing', { job: j.id, copies: j.copies })
+        const abort = new AbortController()
+        this.atPrinter = { job: j.id, abort }
         try {
-          await this.d.printer.print(this.printPath(j.id), j.copies)
+          await this.d.printer.print(this.printPath(j.id), j.copies, {
+            size: this.template(j.templateId)?.size ?? '4x6',
+            signal: abort.signal,
+            onProblem: (p) => this.setPrinter(p)
+          })
           j.status = 'printed'
           j.printedCopies += j.copies
           this.changed('studio.job_printed', { job: j.id, copies: j.copies })
@@ -441,11 +454,34 @@ export class Studio {
           j.status = 'failed'
           j.error = `พิมพ์ไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}`
           this.changed('studio.print_failed', { job: j.id, error: String(e) }, 'error')
+        } finally {
+          this.atPrinter = null
         }
+        await this.checkPrinter()
       }
     } finally {
       this.printing = false
     }
+  }
+
+  /** Another printer was chosen on the setup page. */
+  async printerChanged(): Promise<void> {
+    await this.checkPrinter()
+    this.emitSoon()
+    void this.runPrint()
+  }
+
+  private async checkPrinter(): Promise<boolean> {
+    const st = await this.d.printer.status().catch((e: unknown) => ({ ready: false, error: String(e) }))
+    this.setPrinter(st.ready ? null : (st.error ?? 'ไม่ทราบสาเหตุ'))
+    return st.ready
+  }
+
+  private setPrinter(error: string | null): void {
+    if (error === this.printerState.error) return
+    this.printerState = { ready: error === null, error }
+    this.d.logger.log(error === null ? 'info' : 'error', 'studio.printer', this.printerState)
+    this.emitSoon()
   }
 
   /** Same renderer as the print, fed with thumbnails → what staff see is what gets printed. */

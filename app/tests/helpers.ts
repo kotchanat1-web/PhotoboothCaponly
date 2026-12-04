@@ -4,7 +4,7 @@ import { vi } from 'vitest'
 import { deepMerge, type BoothConfig } from '../src/main/config'
 import type { CameraDriver, CameraStatus } from '../src/main/drivers/camera'
 import { MockPaymentProvider } from '../src/main/drivers/payment'
-import type { PrinterDriver } from '../src/main/drivers/printer'
+import type { PrinterDriver, PrintOptions } from '../src/main/drivers/printer'
 import { MockRelay } from '../src/main/drivers/relay'
 import { MemoryLogger } from '../src/main/logger'
 import { BoothMachine } from '../src/main/machine'
@@ -54,12 +54,14 @@ export class StubPrinter implements PrinterDriver {
   readonly id = 'stub'
   ready = true
   jobs: { file: string; copies: number }[] = []
-  printImpl: () => Promise<void> = async () => {}
+  printImpl: (o: PrintOptions) => Promise<void> = async () => {}
+  sizes: string[] = []
   async status() {
     return this.ready ? { ready: true, model: 'stub' } : { ready: false, error: 'no paper' }
   }
-  async print(file: string, copies: number) {
-    await this.printImpl()
+  async print(file: string, copies: number, o: PrintOptions) {
+    this.sizes.push(o.size)
+    await this.printImpl(o)
     this.jobs.push({ file, copies })
   }
 }

@@ -213,6 +213,24 @@ describe('jobs and print queue', () => {
     expect(ctx.studio.state.printer.ready).toBe(true)
   })
 
+  it('a job that waits at the printer can be given up, one that is coming out cannot', async () => {
+    const ctx = await withPhotos(1)
+    let problem: (p: string | null) => void = () => {}
+    ctx.printer.printImpl = (o) =>
+      new Promise((_, fail) => {
+        problem = o.onProblem!
+        o.signal!.addEventListener('abort', () => fail(new Error('ยกเลิกแล้ว')))
+      })
+    await submit(ctx.studio, { queue: '1' })
+    await vi.waitFor(() => expect(ctx.studio.state.jobs[0]!.status).toBe('printing'))
+    expect(await ctx.studio.command({ type: 'cancel', jobId: 'J00001' })).toMatchObject({ ok: false })
+    problem('กระดาษหมด')
+    expect(ctx.studio.state.printer).toMatchObject({ ready: false, error: 'กระดาษหมด' })
+    expect(await ctx.studio.command({ type: 'cancel', jobId: 'J00001' })).toEqual({ ok: true })
+    await vi.waitFor(() => expect(ctx.studio.state.jobs[0]).toMatchObject({ status: 'failed', printedCopies: 0 }))
+    await vi.waitFor(() => expect(ctx.studio.state.printer.ready).toBe(true))
+  })
+
   it('one failed print does not stop the queue and is never reprinted by itself', async () => {
     const ctx = await withPhotos(1)
     let n = 0
