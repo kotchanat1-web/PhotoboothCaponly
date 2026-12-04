@@ -9,7 +9,7 @@
 - **ไดรเวอร์ digiCamControl (CHG-009, DEC-016)** — ตั้ง shutter/F/ISO/WB จาก config — **ยังไม่ได้ทดสอบกับกล้องจริง** (docs/DIGICAM-SETUP.md)
 - **server ตรวจการจ่ายเงิน (CHG-010, DEC-018/019)** — `server/` (Cloudflare Workers + D1) + provider `server` ในตู้ — ทดสอบครบวงจรกับ Omise จำลองแล้ว; **deploy แล้ว (CHG-011) ที่ https://photobooth-payments.photobooth-payments.workers.dev — ยังไม่มีบัญชี Omise**
 - **โหมด studio (CHG-012, CHG-013, DEC-020..022)** — ช่างภาพกดคิวที่คอม → รูป DSLR เข้าคิว → ทีมงานเลือกกรอบบน iPad → คิวพิมพ์ (ปริ้นเตอร์ยังจำลอง)
-- **เว็บรับรูปของแขก (CHG-014, DEC-023)** — `gallery/` + อัปโหลดจากคอม + ป้าย QR — เขียนและทดสอบบนเครื่องแล้ว **ยังไม่ได้ deploy: User ต้องเปิดใช้ R2 ก่อน** (docs/GALLERY-SETUP.md) — docs/STUDIO-SETUP.md; **User ให้ทำโหมดนี้ก่อนเรื่องอื่น**
+- **เว็บรับรูปของแขก (CHG-014, DEC-023)** — `gallery/` + อัปโหลดจากคอม + ป้าย QR — **ออนไลน์แล้ว (CHG-015)** ที่ https://photobooth-gallery.photobooth-payments.workers.dev, ลบรูปหลัง 30 วัน, รหัสอัปโหลดอยู่ใน local.json ของเครื่องนี้ (docs/GALLERY-SETUP.md) — docs/STUDIO-SETUP.md; **User ให้ทำโหมดนี้ก่อนเรื่องอื่น**
 - PRD v1.9, DEC-001..023
 - Business rules (PRD หัวข้อ 4) ยังเป็นร่างเสนอ BR-01..07 — ยังไม่ล็อก 🔒 (โค้ดทำตามร่างไว้แล้ว: BR-01, BR-02, BR-05, BR-06)
 - เครื่องพัฒนา Windows ตอนนี้: `app/config/local.json` = `{ "camera": { "driver": "webcam" } }` (User: "ตอนนี้เชื่อมต่อเป็นโหมด webcam ก่อน"); `%APPDATA%\photobooth\local.json` ตั้ง templatesDir สำหรับทดสอบ installer
@@ -46,6 +46,7 @@ npm run dev         # เปิดแอป
 - ปริ้นเตอร์จำลองคัดลอกไฟล์ตามจำนวนใบไปที่ `.../photobooth/mock-printer/`
 
 ## ทำเสร็จรอบล่าสุด
+- CHG-015: deploy เว็บรับรูป + ทดสอบกับเว็บจริง
 - CHG-014: เว็บรับรูปด้วยเลขคิว — app 176/176, gallery 6/6, ครบวงจรกับ R2 จำลอง
 - CHG-013: กดคิวก่อนถ่าย + หน้าเลือกกรอบบน iPad ผ่าน Wi-Fi (PIN) — test 166/166, ลองครบวงจรในเบราว์เซอร์ขนาด iPad
 - CHG-012: โหมด studio รอบ 1 — test 151/151, ทดสอบ 200 รูป / 160+ งานในแอปจริง, กู้คิวหลังปิดกลางคันได้
@@ -73,7 +74,8 @@ npm run dev         # เปิดแอป
 ## งานค้าง (เรียงตามความสำคัญ)
 - **ลองกับ iPad จริง**: ต่อ Wi-Fi วงเดียวกับคอม เปิดที่อยู่ในหน้าตั้งค่า (ถ้าเปิดไม่ได้ ตรวจ Windows Firewall ของ Photobooth/Electron พอร์ต 8088)
 - **studio รอบ 2**: ไดรเวอร์พิมพ์ DNP DS-RX1 ผ่าน driver Windows (4×6, 2×6 ตัดครึ่ง — ต้องลองกับเครื่องจริง; เครื่องพัฒนาปิด Print Spooler อยู่), สถานะกระดาษ, timeout ถ้าปริ้นเตอร์ค้าง
-- **deploy เว็บรับรูป** ตาม docs/GALLERY-SETUP.md (หลัง User เปิดใช้ R2): bucket, lifecycle 30 วัน, deploy, UPLOAD_KEY → ลองสแกนและบันทึกรูปด้วย iPhone, Android และผ่าน LINE
+- **User ลองเว็บรับรูปด้วยมือถือจริง**: สแกน (กล้องมือถือและ LINE) → คิว 1 ของงาน `phone-test` → บันทึกรูปบน iPhone และ Android; ลองเสร็จแล้วลบคิวนี้ออกจากเว็บ (เปิด eventId `phone-test`) หรือปล่อยให้หมดอายุ 30 วัน
+- ISS-008 เฝ้าดู
 00. **User สมัคร Omise (ขอเปิด PromptPay)** → ตั้ง webhook `https://photobooth-payments.photobooth-payments.workers.dev/webhooks/omise` → `npx wrangler secret put OMISE_SECRET_KEY` และ `OMISE_WEBHOOK_SECRET` (User พิมพ์เอง) → เปลี่ยน `payment.provider` เป็น `"server"` ใน local.json (Cloudflare ทำเสร็จแล้ว — CHG-011) — จากนั้นทดสอบด้วย Omise test mode ("Mark as Successful") และตรวจ: รูป QR จาก `download_uri` ใช้ได้จริง, ลายเซ็น webhook จริงผ่าน
 0. **ทดสอบ digiCamControl กับกล้องจริง** ตาม docs/DIGICAM-SETUP.md — ส่ง log `camera.ready` (มี `exposure`) และผลการถ่าย; ตรวจว่า live view ขึ้นไหม และรูปแบบค่าที่ `?slc=list` ส่งกลับ
 1. ทดสอบ W2 (EOS 70D + EOS Webcam Utility) ตาม docs/WEBCAM-SETUP.md
