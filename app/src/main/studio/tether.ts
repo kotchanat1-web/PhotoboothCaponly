@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
-import { join, win32 } from 'node:path'
+import { dirname, join, win32 } from 'node:path'
 import { EXPOSURE, type CameraInfo, type ExposureKey } from '../../shared/studio'
 import type { Logger } from '../logger'
 
@@ -259,6 +259,11 @@ function exchange(pipe: string, message: string): Promise<string> {
 /** Its window should not cover the staff screen. Only this one value is touched. */
 export function startMinimized(file: string, logger: Logger): void {
   try {
+    if (!existsSync(file)) {
+      // never opened on this PC: it fills in the rest by itself (tried with 2.1.7)
+      mkdirSync(dirname(file), { recursive: true })
+      return writeFileSync(file, '{ "StartMinimized": true }')
+    }
     const text = readFileSync(file, 'utf8')
     const next = text.replace(/("StartMinimized"\s*:\s*)false/, '$1true')
     if (next !== text) writeFileSync(file, next)

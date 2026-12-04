@@ -216,6 +216,14 @@ describe('camera through digiCamControl (DEC-024)', () => {
     startMinimized(f, new MemoryLogger())
     expect(readFileSync(f, 'utf8')).toBe('\uFEFF{\r\n  "MinimizeToTrayIcon": false,\r\n  "StartMinimized": true\r\n}')
   })
+
+  it('starts minimised the very first time on a new PC', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dcc-'))
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }))
+    const f = join(dir, 'digiCamControl', 'settings.json')
+    startMinimized(f, new MemoryLogger())
+    expect(JSON.parse(readFileSync(f, 'utf8'))).toEqual({ StartMinimized: true })
+  })
 })
 
 describe('when was the shutter pressed', () => {

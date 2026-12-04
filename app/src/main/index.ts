@@ -1,10 +1,11 @@
-import { app, BrowserWindow, ipcMain, net, protocol, session, shell, systemPreferences } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell, systemPreferences } from 'electron'
+import { mkdirSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { ExposureKey, StudioCommand, StudioState } from '../shared/studio'
 import type { Snapshot, UiEvent } from '../shared/types'
-import { loadConfig } from './config'
+import { loadConfig, type BoothConfig } from './config'
 import type { CameraDriver, CameraStatus } from './drivers/camera'
 import { DigicamCamera } from './drivers/camera/digicam'
 import { FrameCamera } from './drivers/camera/frameCamera'
@@ -29,14 +30,30 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'booth', privileges: { standard:
 const configDir = app.isPackaged ? join(process.resourcesPath, 'config') : join(app.getAppPath(), 'config')
 // local.json holds per-machine overrides and (from M2) secrets — never committed (see .gitignore)
 const localConfigPath = app.isPackaged ? join(app.getPath('userData'), 'local.json') : join(configDir, 'local.json')
-const config = loadConfig(join(configDir, 'default.json'), localConfigPath)
+const config = readConfig()
+
+/** A typing mistake in local.json must not end in Electron's raw error window (ISS-006). */
+function readConfig(): BoothConfig {
+  try {
+    return loadConfig(join(configDir, 'default.json'), localConfigPath)
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e)
+    new FileLogger(join(app.getPath('userData'), 'logs')).log('error', 'config.invalid', { error })
+    dialog.showErrorBox(
+      'Photobooth: ไฟล์ตั้งค่าไม่ถูกต้อง',
+      `แก้ไฟล์นี้แล้วเปิดโปรแกรมใหม่:\n${localConfigPath}\n\nที่อยู่โฟลเดอร์ให้ใช้ / เช่น D:/EventPhotos/wedding และตรวจเครื่องหมาย , กับ " ให้ครบ\n\nรายละเอียด:\n${error}`
+    )
+    process.exit(1)
+  }
+}
 
 const dataDir = app.getPath('userData')
 const sessionsDir = resolve(config.paths.sessionsDir || join(dataDir, 'sessions'))
 const logger = new FileLogger(config.paths.logsDir || join(dataDir, 'logs'))
 logger.prune(config.logRetentionDays)
 
-// dev: the repo's Templates/ folder; on the booth set paths.templatesDir in local.json
+// dev: the repo's Templates/ folder; installed: the copy inside the installer (resources/Templates, ISS-005).
+// paths.templatesDir in local.json replaces it, e.g. to add frames without a new installer
 const templatesDir = resolve(config.paths.templatesDir || join(app.getAppPath(), '..', 'Templates'))
 const loaded = loadTemplates(templatesDir)
 for (const e of loaded.errors) logger.log('error', 'template.invalid', e)
@@ -196,6 +213,15 @@ async function main(): Promise<void> {
       studio,
       logger
     })
+    if (process.platform === 'win32' && config.studio.digicamExe !== '') {
+      // digiCamControl is told to save here, so a new event needs no hand-made folder.
+      // With another camera program a missing folder stays an alert: it may be a typing mistake.
+      try {
+        mkdirSync(config.studio.inputDir, { recursive: true })
+      } catch (e) {
+        logger.log('error', 'studio.folder_create_failed', { dir: config.studio.inputDir, error: String(e) })
+      }
+    }
     const tether = new Tether({ exe: process.platform === 'win32' ? config.studio.digicamExe : '', folder: config.studio.inputDir, logger })
     ipcMain.handle('studio:camera', () => tether.info)
     ipcMain.handle('studio:camera-set', (_e, key: ExposureKey, value: string) => tether.setExposure(key, value))

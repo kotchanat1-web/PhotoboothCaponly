@@ -1,9 +1,10 @@
 # PRD — Photobooth (ระบบของเราเอง)
-เวอร์ชัน: 1.10 | อัปเดต: 2026-12-04 | ระดับโปรเจกต์: L (DEC-001)
+เวอร์ชัน: 1.11 | อัปเดต: 2026-12-04 | ระดับโปรเจกต์: L (DEC-001)
 
 > ต้นฉบับ v1.0 (รายละเอียดระบบเดิม As-Is ทั้งหมด: flow จาก log, background jobs, ไฟล์, relay protocol) อยู่ที่ `docs/archive/PRD-v1.0-original.md` — ใช้อ้างอิงได้ ไม่ต้องคัดลอกซ้ำที่นี่
 > การเปลี่ยนจาก v1.0 → v1.1: DEC-003, DEC-004, DEC-005, DEC-006
 > การเปลี่ยนจาก v1.1 → v1.2: DEC-007, DEC-008, DEC-009, DEC-010 (หัวข้อ 8)
+> การเปลี่ยนจาก v1.10 → v1.11: DEC-025 (installer)
 > การเปลี่ยนจาก v1.9 → v1.10: DEC-024 (CAM-1)
 > การเปลี่ยนจาก v1.8 → v1.9: DEC-023 (SHR-2..4, หัวข้อ 8)
 > การเปลี่ยนจาก v1.7 → v1.8: DEC-022 (MODE-7)
@@ -244,7 +245,7 @@ Flow ละเอียดของระบบเดิม: archive หัว�
 | กล้อง | interface กลาง + ไดรเวอร์ Canon/Nikon/Fuji (SDK ต้องตรวจสอบ) + `mock`/`webcam`/`digicam`; ระหว่างนี้ทดลองใช้ webcam (W1/W2) และ digiCamControl (ติดตั้งแยก) | DEC-004, DEC-015, DEC-016 |
 | ภาษา | TypeScript | DEC-007 |
 | UI | React (renderer ของ Electron) | DEC-008 |
-| Build / installer | electron-vite + electron-builder | DEC-009 |
+| Build / installer | electron-vite + electron-builder; ไฟล์เดียวรวม digiCamControl และ Templates | DEC-009, DEC-025 |
 | Test | Vitest | DEC-010 |
 | Image library (ประกอบรูป) | @napi-rs/canvas (Skia) | DEC-011 |
 | ที่เก็บกรอบ | `Templates/` ใน repo (git); บนตู้ตั้งค่า `paths.templatesDir` | DEC-014 |

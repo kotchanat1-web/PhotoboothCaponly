@@ -1,6 +1,6 @@
 {
   "name": "photobooth",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Photobooth kiosk/event app (PRD v1.2)",
   "main": "out/main/index.js",
@@ -41,10 +41,22 @@
       {
         "from": "config/default.json",
         "to": "config/default.json"
+      },
+      {
+        "from": "../Templates",
+        "to": "Templates"
+      },
+      {
+        "from": "installer/THIRD-PARTY.txt",
+        "to": "THIRD-PARTY.txt"
       }
     ],
     "win": {
       "target": "nsis"
+    },
+    "nsis": {
+      "include": "installer/installer.nsh",
+      "artifactName": "Photobooth-Setup-${version}.${ext}"
     }
   }
 }

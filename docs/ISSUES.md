@@ -35,7 +35,8 @@
 - วิธีทำให้เกิดซ้ำ: ใส่ `{ "paths": { "templatesDir": "D:\AI" } }` (backslash เดี่ยว) ใน `%APPDATA%\photobooth\local.json` แล้วเปิด `Photobooth.exe`
 - สาเหตุ: (ตรวจแล้ว) `loadConfig` (`app/src/main/config.ts`) เรียก `JSON.parse` โดยไม่ดักข้อผิดพลาด
 - วิธีแก้: ยังไม่แก้ — ข้อเสนอ: ดัก error แล้ว log `config.invalid` + แสดงหน้า "ตั้งค่าไม่ถูกต้อง ติดต่อเจ้าหน้าที่"; ระหว่างนี้ใน local.json ให้ใช้ `/` ใน path ของ Windows (เช่น `D:/Photobooth/Templates`) หรือ `\`
-- สถานะ: 🔴 เปิด (รอ User อนุมัติแผนแก้)
+- แก้แล้ว: หยุดพร้อมข้อความภาษาไทยที่บอกไฟล์และตำแหน่งที่ผิด + log `config.invalid` (CHG-018) — ทดสอบกับตัวที่ติดตั้งแล้ว
+- สถานะ: 🟢 แก้แล้ว (CHG-018)
 - ⚠️ ข้อควรระวัง: เวลาเขียน path Windows ใน JSON ต้องใช้ `/` หรือ `\`
 - Keywords: local.json, config, JSON, crash, dialog, path, backslash
 
@@ -45,7 +46,8 @@
 - วิธีทำให้เกิดซ้ำ: build `npm run dist:win` แล้วเปิดแอปโดยไม่มี `%APPDATA%\photobooth\local.json`
 - สาเหตุ: (ตรวจแล้ว) ค่าเริ่มต้นคือ `<app.asar>/../Templates` = `resources\Templates` ซึ่งไม่ได้ถูกรวมใน installer — ตรงกับที่ออกแบบไว้ (DEC-014: "บนตู้ตั้ง `paths.templatesDir`") แต่ยังไม่มีขั้นตอนติดตั้งที่บอกเรื่องนี้ และหน้าจอไม่บอกสาเหตุ
 - วิธีแก้: ยังไม่แก้ — ชั่วคราว: สร้าง `%APPDATA%\photobooth\local.json` = `{ "paths": { "templatesDir": "D:/.../Templates" } }` → ทดสอบแล้วโหลด 21/19 และเข้าหน้า SelectPayment ได้; ทางเลือกถาวร (รอ User): รวม `Templates/` ใน installer ผ่าน `extraResources` หรือเขียนคู่มือติดตั้ง
-- สถานะ: 🔴 เปิด (รอ User เลือกวิธี)
+- แก้แล้ว: รวม `Templates/` ในตัวติดตั้ง (CHG-018) — ไม่ต้องตั้ง `paths.templatesDir` แล้ว เว้นแต่ใช้กรอบชุดอื่น
+- สถานะ: 🟢 แก้แล้ว (CHG-018)
 - ⚠️ ข้อควรระวัง: ติดตั้งบนตู้ใหม่ต้องตั้ง `paths.templatesDir` ก่อน
 - Keywords: installer, electron-builder, Templates, templatesDir, packaged, start_failed
 

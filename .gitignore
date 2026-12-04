@@ -13,6 +13,9 @@ app/config/local.json
 *.env
 .env*
 
+# Other people's installers bundled into ours (docs/INSTALLER.md)
+app/vendor/
+
 # Runtime data
 logs/
 sessions/

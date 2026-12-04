@@ -144,10 +144,19 @@ export function validateConfig(c: BoothConfig): string[] {
   return errors
 }
 
+/** Settings are edited by hand in Notepad: name the file, and ignore the mark some editors put at the start. */
+function readJson(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''))
+  } catch (e) {
+    throw new Error(`${path}\n${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
 /** Load default.json, then merge optional local.json (per-machine, not in git). */
 export function loadConfig(defaultPath: string, localPath: string): BoothConfig {
-  const base = JSON.parse(readFileSync(defaultPath, 'utf8')) as BoothConfig
-  const local = existsSync(localPath) ? (JSON.parse(readFileSync(localPath, 'utf8')) as unknown) : undefined
+  const base = readJson(defaultPath) as BoothConfig
+  const local = existsSync(localPath) ? readJson(localPath) : undefined
   const cfg = deepMerge(base, local)
   const errors = validateConfig(cfg)
   if (errors.length > 0) throw new Error(`Invalid config:\n- ${errors.join('\n- ')}`)

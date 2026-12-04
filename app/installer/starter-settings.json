@@ -1,0 +1,10 @@
+{
+  "mode": "studio",
+  "window": { "width": 1280, "height": 800 },
+  "studio": {
+    "eventId": "event1",
+    "eventName": "Event",
+    "inputDir": "C:/EventPhotos/event1",
+    "share": { "baseUrl": "", "key": "" }
+  }
+}

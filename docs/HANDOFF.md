@@ -11,7 +11,8 @@
 - **โหมด studio (CHG-012, CHG-013, DEC-020..022)** — ช่างภาพกดคิวที่คอม → รูป DSLR เข้าคิว → ทีมงานเลือกกรอบบน iPad → คิวพิมพ์ (ปริ้นเตอร์ยังจำลอง)
 - **เว็บรับรูปของแขก (CHG-014, DEC-023)** — `gallery/` + อัปโหลดจากคอม + ป้าย QR — **ออนไลน์แล้ว (CHG-015)** ที่ https://photobooth-gallery.photobooth-payments.workers.dev, ลบรูปหลัง 30 วัน, รหัสอัปโหลดอยู่ใน local.json ของเครื่องนี้ (docs/GALLERY-SETUP.md) — docs/STUDIO-SETUP.md; **User ให้ทำโหมดนี้ก่อนเรื่องอื่น**
 - **คุมกล้องในโปรแกรม (CHG-017, DEC-024)** — เปิด/สั่ง digiCamControl เบื้องหลัง ใช้ได้ทั้ง Canon และ Nikon; **ยังไม่ได้ลองกับกล้องจริง**
-- PRD v1.10, DEC-001..024
+- **ตัวติดตั้งไฟล์เดียว (CHG-018, DEC-025)** — docs/INSTALLER.md; ชุดพร้อมใช้อยู่ที่ `D:\AI Project\Photobooth-Installer\` (มี `local.json` ที่มีรหัส ห้ามแจก); **ยังไม่ได้ลองบนเครื่องใหม่จริง**
+- PRD v1.11, DEC-001..025
 - Business rules (PRD หัวข้อ 4) ยังเป็นร่างเสนอ BR-01..07 — ยังไม่ล็อก 🔒 (โค้ดทำตามร่างไว้แล้ว: BR-01, BR-02, BR-05, BR-06)
 - เครื่องพัฒนา Windows ตอนนี้ (2026-12-04): `local.json` = โหมด `studio` งาน `demo`, โฟลเดอร์กล้อง `D:/EventPhotos/demo-camera`, รูปตัวอย่าง `D:/EventPhotos/demo-samples`; กลับโหมดตู้ = ลบ `"mode"`; เปิดโปรแกรมด้วย `start-photobooth.cmd`
 
@@ -25,7 +26,7 @@ git clone https://github.com/kotchanat1-web/PhotoboothCaponly.git
 cd PhotoboothCaponly\app
 npm install
 node node_modules/electron/install.js   # ISS-002
-npm test                                # 192/192 (CHG-017)
+npm test                                # 196/196 (CHG-018)
 npm run dev
 ```
 - ต้องติดตั้ง Node.js LTS (x64) และ Git for Windows ก่อน (เครื่องนี้: Node v22.23.2, npm 12.0.2)
@@ -47,6 +48,7 @@ npm run dev         # เปิดแอป
 - ปริ้นเตอร์จำลองคัดลอกไฟล์ตามจำนวนใบไปที่ `.../photobooth/mock-printer/`
 
 ## ทำเสร็จรอบล่าสุด
+- CHG-018: ตัวติดตั้งไฟล์เดียว รวม digiCamControl และกรอบ; ปิด ISS-005, ISS-006
 - CHG-017: คุม digiCamControl จาก Photobooth, รูปเข้าคิวตามเวลากดชัตเตอร์, ลบรูปได้
 - CHG-015: deploy เว็บรับรูป + ทดสอบกับเว็บจริง
 - CHG-014: เว็บรับรูปด้วยเลขคิว — app 176/176, gallery 6/6, ครบวงจรกับ R2 จำลอง
@@ -82,7 +84,7 @@ npm run dev         # เปิดแอป
 00. **User สมัคร Omise (ขอเปิด PromptPay)** → ตั้ง webhook `https://photobooth-payments.photobooth-payments.workers.dev/webhooks/omise` → `npx wrangler secret put OMISE_SECRET_KEY` และ `OMISE_WEBHOOK_SECRET` (User พิมพ์เอง) → เปลี่ยน `payment.provider` เป็น `"server"` ใน local.json (Cloudflare ทำเสร็จแล้ว — CHG-011) — จากนั้นทดสอบด้วย Omise test mode ("Mark as Successful") และตรวจ: รูป QR จาก `download_uri` ใช้ได้จริง, ลายเซ็น webhook จริงผ่าน
 0. **ทดสอบ digiCamControl กับกล้องจริง** ตาม docs/DIGICAM-SETUP.md — ส่ง log `camera.ready` (มี `exposure`) และผลการถ่าย; ตรวจว่า live view ขึ้นไหม และรูปแบบค่าที่ `?slc=list` ส่งกลับ
 1. ทดสอบ W2 (EOS 70D + EOS Webcam Utility) ตาม docs/WEBCAM-SETUP.md
-2. ISS-005 / ISS-006 — User เลือกวิธีแก้ (รวม Templates ใน installer หรือเขียนคู่มือ; ดัก config ผิดแล้วแสดงหน้าจอแทน dialog)
+2. ลองตัวติดตั้งบนเครื่องที่ไม่เคยมี digiCamControl (docs/INSTALLER.md)
 3. User ยืนยันพฤติกรรม 1–6 (ด้านล่าง)
 4. หน้าแอดมินในตู้ (ADM-1) — ปรับ shutter/F/ISO, ทดสอบกล้อง ฯลฯ โดยไม่ต้องแก้ local.json
 5. M1-4: DNP DS-RX1 + รีเลย์ serial — รวม print_2_per_page (PRN-3) และ PrintToSecondaryPrinter (PRN-7)
@@ -90,10 +92,8 @@ npm run dev         # เปิดแอป
 7. User พิจารณาล็อก BR-01..07, ตอบรายละเอียดโหมด Event (PRD หัวข้อ 9 ข้อ 8)
 
 ## เรื่องที่รอ User ตัดสินใจ
-- ISS-005 (แนะนำ A: รวม Templates ใน installer) / ISS-006 (แนะนำ B: หยุด + แสดงหน้า "ตั้งค่าไม่ถูกต้อง") — ถามไว้แล้ว User เลือกทำเรื่องการเงินก่อน
 - คูปอง (PAY-4) จะตรวจบน server เดียวกันไหม
 - พฤติกรรม 1–6 ข้างบน
-- ISS-005 (Templates ใน installer), ISS-006 (config ผิดรูปแบบ)
 - ค่า retake (DEC-017: 1 ครั้ง/ช็อต, Review 8 วินาที) — ปรับได้ใน config ถ้าต้องการค่าอื่น
 - BR-01..07, โหมด Event, PRD หัวข้อ 9 ข้อ 3–7, กล้อง Sony (out of scope?)
 
