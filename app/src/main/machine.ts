@@ -108,7 +108,7 @@ export class BoothMachine {
   }
 
   async start(): Promise<void> {
-    await this.relay('cabinetLight', true)
+    void this.relay('cabinetLight', true) // lights never hold up the booth, a switch may be out of reach
     this.enter('Idle')
     void this.reportUnclaimedPayments()
   }
@@ -205,8 +205,8 @@ export class BoothMachine {
     this.record = null
     this.snap = { ...this.snap, session: null, payment: null, error: null, selectedTemplateId: this.offered[0]!.id }
     this.emit()
-    await this.relay('paid', false)
-    await this.relay('sessionActive', false)
+    void this.relay('paid', false)
+    void this.relay('sessionActive', false)
   }
 
   private async checkDevices(epoch: number): Promise<void> {
@@ -242,8 +242,7 @@ export class BoothMachine {
     this.record = rec
     this.note('session.start', `camera=${cam.model ?? '?'} printer=${printer.model ?? '?'}`)
     this.snap = { ...this.snap, session: { sessionId: rec.sessionId, templateId: null, shotsTotal: 0, shotIndex: 0, captures: [], printUrl: null, copies: 0, retakesLeft: 0 } }
-    await this.relay('sessionActive', true)
-    if (epoch !== this.epoch) return
+    void this.relay('sessionActive', true)
 
     if (this.d.config.mode === 'kiosk') this.enter('SelectPayment')
     else this.enter('SelectTemplate') // MODE-3: event mode skips payment (details pending User)

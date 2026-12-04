@@ -161,6 +161,15 @@ export interface PrinterInfo {
   forms: Record<PrintSize, PaperForm | null>
 }
 
+/** Lights and power (DEC-029). */
+export interface SwitchInfo {
+  /** mock = nothing is connected yet */
+  driver: 'mock' | 'none' | 'serial' | 'http'
+  /** on = what was last asked for; null = not known */
+  switches: { channel: number; name: string; on: boolean | null; error: string | null; resetting: boolean }[]
+}
+export type SwitchAction = 'on' | 'off' | 'reset'
+
 /** The guest page (DEC-023), shown on the PC. */
 export interface ShareInfo {
   /** link behind the event's QR code; null = sharing is not set up */

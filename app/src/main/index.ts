@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { ExposureKey, PrintSize, StudioCommand, StudioState } from '../shared/studio'
+import type { ExposureKey, PrintSize, StudioCommand, StudioState, SwitchAction } from '../shared/studio'
 import type { Snapshot, UiEvent } from '../shared/types'
 import { loadConfig, type BoothConfig } from './config'
 import type { CameraDriver, CameraStatus } from './drivers/camera'
@@ -16,7 +16,7 @@ import { MockPaymentProvider, type PaymentProvider } from './drivers/payment'
 import { ServerPaymentProvider, type WebSocketLike } from './drivers/payment/server'
 import { MockPrinter, type PrinterDriver } from './drivers/printer'
 import { WindowsPrinter } from './drivers/printer/windows'
-import { MockRelay, NoRelay } from './drivers/relay'
+import { createSwitches } from './drivers/relay/switches'
 import { FileLogger } from './logger'
 import { composeToFile } from './compose'
 import { BoothMachine } from './machine'
@@ -105,6 +105,8 @@ const windowsPrinter =
       })
 const printer: PrinterDriver = windowsPrinter ?? mockPrinter
 
+const switches = createSwitches(config.relay, logger)
+
 function createPayment(): PaymentProvider {
   if (config.payment.provider !== 'server') return new MockPaymentProvider({ autoPaySec: config.payment.mock.autoPaySec })
   return new ServerPaymentProvider({
@@ -131,7 +133,7 @@ function createMachine(payment: PaymentProvider): BoothMachine {
     camera,
     printer,
     payment,
-    relay: config.relay.driver === 'none' ? new NoRelay() : new MockRelay(logger),
+    relay: switches,
     store: new FileSessionStore(sessionsDir),
     logger,
     templates: loaded.templates,
@@ -284,6 +286,8 @@ async function main(): Promise<void> {
     const answer = (p: Promise<void> | undefined) => p?.then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e))) ?? null
     ipcMain.handle('studio:printer-setup', (_e, size: PrintSize) => answer(windowsPrinter?.setup(size, win.getNativeWindowHandle().readBigUInt64LE().toString())))
     ipcMain.handle('studio:printer-test', (_e, size: PrintSize) => answer(windowsPrinter?.test(size)))
+    ipcMain.handle('studio:switches', () => switches.info)
+    ipcMain.handle('studio:switch-set', (_e, channel: number, action: SwitchAction) => switches.command(channel, action))
     ipcMain.handle('studio:share', () => share.info)
     ipcMain.handle('studio:set-hidden', (_e, queue: number, hidden: boolean) => share.setHidden(queue, hidden))
     ipcMain.handle('studio:save-sign', async () => {
@@ -357,6 +361,12 @@ async function main(): Promise<void> {
 }
 
 app.on('window-all-closed', () => app.quit())
+// a reset that was cut short would leave the camera or the lights without power
+app.on('will-quit', (e) => {
+  if (!switches.busy) return
+  e.preventDefault()
+  void switches.close().finally(() => app.quit())
+})
 process.on('uncaughtException', (e) => logger.log('error', 'uncaught', { error: String(e), stack: e.stack }))
 process.on('unhandledRejection', (e) => logger.log('error', 'unhandled_rejection', { error: String(e) }))
 

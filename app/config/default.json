@@ -42,6 +42,14 @@
   },
   "relay": {
     "driver": "mock",
+    "serial": { "port": "COM3", "baudRate": 9600 },
+    "resetOffMs": 5000,
+    "switches": {
+      "1": { "name": "ไฟตู้" },
+      "2": { "name": "ไฟมีคนใช้งาน" },
+      "3": { "name": "ไฟจ่ายเงินแล้ว" },
+      "4": { "name": "ไฟเลี้ยงกล้อง" }
+    },
     "channels": { "cabinetLight": 1, "sessionActive": 2, "paid": 3, "cameraPower": 4 }
   },
   "event": { "printCopies": 1 },

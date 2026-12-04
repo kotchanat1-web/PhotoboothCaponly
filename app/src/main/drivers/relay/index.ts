@@ -2,7 +2,7 @@ import type { Logger } from '../../logger'
 
 // HW-1: relay board. Protocol from PRD archive section 2.4:
 //   33 3C 00 00 00 <CH> <STATE> <CHECKSUM>, STATE 01=ON 02=OFF, CHECKSUM = sum of previous bytes & 0xFF
-// Serial driver comes in M1-4; M1-1 only builds frames and logs them (mock).
+// The drivers that reach real hardware are in switches.ts (DEC-029).
 
 export function buildRelayFrame(channel: number, on: boolean): Buffer {
   if (!Number.isInteger(channel) || channel < 1 || channel > 255) throw new Error(`invalid relay channel ${channel}`)

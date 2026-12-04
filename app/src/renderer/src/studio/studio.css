@@ -93,3 +93,10 @@
   .fp-photos { flex-basis: 100%; }
   .fp-go { margin-left: auto; }
 }
+.st-switch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}

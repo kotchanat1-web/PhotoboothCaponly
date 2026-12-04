@@ -57,7 +57,14 @@ export interface BoothConfig {
     server: { baseUrl: string; boothId: string; boothKey: string; pollSec: number; lateWatchSec: number }
   }
   relay: {
-    driver: 'mock' | 'none'
+    /** serial = relay board on a COM port, http = network switches (DEC-029) */
+    driver: 'mock' | 'none' | 'serial' | 'http'
+    serial: { port: string; baudRate: number }
+    /** how long "reset" keeps the power off */
+    resetOffMs: number
+    /** channel number → what hangs on it; the addresses are only for driver "http"; null = not there */
+    switches: Record<string, { name: string; onUrl?: string; offUrl?: string } | null>
+    /** which channel the booth uses for what */
     channels: { cabinetLight: number; sessionActive: number; paid: number; cameraPower: number }
   }
   /** MODE-3 details pending User — prints per session in event mode (M1-2 Q2) */
@@ -148,6 +155,19 @@ export function validateConfig(c: BoothConfig): string[] {
     if (!s.boothId || !s.boothKey) errors.push('payment.server.boothId and boothKey must be set in local.json')
     if (!(s.pollSec > 0)) errors.push('payment.server.pollSec must be > 0')
     if (!(s.lateWatchSec >= 0)) errors.push('payment.server.lateWatchSec must be >= 0')
+  }
+
+  const relay = c.relay
+  if (!['mock', 'none', 'serial', 'http'].includes(relay.driver)) errors.push('relay.driver must be "mock", "none", "serial" or "http"')
+  if (relay.driver === 'serial' && !/^COM\d+$/i.test(relay.serial.port)) errors.push('relay.serial.port must look like "COM3"')
+  if (relay.driver === 'serial' && !(relay.serial.baudRate > 0)) errors.push('relay.serial.baudRate must be > 0')
+  if (!(relay.resetOffMs >= 1000 && relay.resetOffMs <= 60_000)) errors.push('relay.resetOffMs must be 1000-60000')
+  for (const [ch, s] of Object.entries(relay.switches)) {
+    if (!/^([1-9]\d?|1\d\d|2[0-4]\d|25[0-5])$/.test(ch)) errors.push(`relay.switches: "${ch}" must be a channel number 1-255`)
+    if (!s) continue
+    if (!s.name) errors.push(`relay.switches.${ch}.name must be set`)
+    for (const k of ['onUrl', 'offUrl'] as const) if (s[k] && !/^https?:\/\//.test(s[k])) errors.push(`relay.switches.${ch}.${k} must start with http://`)
+    if (!s.onUrl !== !s.offUrl) errors.push(`relay.switches.${ch} needs both onUrl and offUrl`)
   }
 
   if (!Number.isInteger(c.event.printCopies) || c.event.printCopies < 1) errors.push('event.printCopies must be an integer >= 1')

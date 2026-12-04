@@ -13,7 +13,9 @@ import {
   type ShareInfo,
   type StudioCommand,
   type StudioJob,
-  type StudioState
+  type StudioState,
+  type SwitchAction,
+  type SwitchInfo
 } from '../../../shared/studio'
 import { FramePicker, type FrameLink } from './FramePicker'
 import './studio.css'
@@ -339,6 +341,46 @@ function Printer() {
   )
 }
 
+/** Lights and power (DEC-029). */
+function Power() {
+  const [p, setP] = useState<SwitchInfo | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const load = useCallback(() => void window.booth.studio.switches().then(setP), [])
+  useEffect(() => {
+    load()
+    const t = setInterval(load, 2000)
+    return () => clearInterval(t)
+  }, [load])
+  if (!p?.switches.length) return null
+  const act = (channel: number, action: SwitchAction) => {
+    setError(null)
+    void window.booth.studio.setSwitch(channel, action).then(setError, (e) => setError(String(e))).finally(load)
+    load()
+  }
+  return (
+    <>
+      <h2 className="st-gap">สวิตช์ไฟ</h2>
+      {p.driver === 'mock' && <p className="st-pick">โหมดจำลอง ยังไม่ได้ต่อสวิตช์จริง ดู docs/POWER-SETUP.md</p>}
+      {p.switches.map((w) => (
+        <div key={w.channel} className="st-switch">
+          <strong>{w.name}</strong>
+          <span>{w.resetting ? 'กำลังรีเซ็ต' : w.error ? 'ไม่แน่ใจ' : w.on === null ? 'ยังไม่ได้สั่ง' : w.on ? 'สั่งเปิดแล้ว' : 'สั่งปิดแล้ว'}</span>
+          <button disabled={w.resetting} onClick={() => act(w.channel, 'on')} aria-label={`เปิด ${w.name}`}>
+            เปิด
+          </button>
+          <button disabled={w.resetting} onClick={() => act(w.channel, 'off')} aria-label={`ปิด ${w.name}`}>
+            ปิด
+          </button>
+          <button disabled={w.resetting} onClick={() => act(w.channel, 'reset')} aria-label={`รีเซ็ต ${w.name}`}>
+            รีเซ็ต
+          </button>
+        </div>
+      ))}
+      {error && <p className="st-warn">{error}</p>}
+    </>
+  )
+}
+
 function Setup({ s, share }: { s: StudioState; share: ShareInfo | null }) {
   const [remote, setRemote] = useState<RemoteInfo | null>(null)
   const load = useCallback(() => void window.booth.studio.remote().then(setRemote), [])
@@ -379,6 +421,7 @@ function Setup({ s, share }: { s: StudioState; share: ShareInfo | null }) {
           <p className="st-pick">ยังไม่ได้ตั้งค่า รูปจะไม่ขึ้นเว็บ ดู docs/GALLERY-SETUP.md</p>
         )}
         <Printer />
+        <Power />
       </section>
       <section>
         <h2>กรอบของงานนี้</h2>
