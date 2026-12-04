@@ -1,6 +1,8 @@
 // Shared types between main (core) and renderer (UI).
 // State names follow PRD v1.2 section 5 (state machine).
 
+import type { LookInfo, PhotoEdit } from './edit'
+
 /** studio = photographer + staff screen (DEC-020, shared/studio.ts); it does not use the booth state machine */
 export type BoothMode = 'kiosk' | 'event' | 'studio'
 
@@ -19,6 +21,7 @@ export type StateName =
   | 'Shooting'
   | 'RecoverCamera'
   | 'Review'
+  | 'SelectFilter'
   | 'Compose'
   | 'Print'
   | 'ShowQR'
@@ -78,6 +81,9 @@ export interface Snapshot {
   templates: TemplateInfo[]
   selectedTemplateId: string | null
   session: SessionView | null
+  /** DEC-030: what the customer chose so far, and the looks offered */
+  edit: PhotoEdit
+  looks: LookInfo[]
   payment: PaymentView | null
   error: ErrorView | null
   liveView: {
@@ -104,6 +110,8 @@ export type UiEvent =
   | { type: 'START_CAPTURE' }
   | { type: 'ACCEPT_SHOT' }
   | { type: 'RETAKE' }
+  | { type: 'SET_EDIT'; edit: PhotoEdit }
+  | { type: 'ACCEPT_EDIT' }
   | { type: 'FINISH' }
   | { type: 'DEV_SIMULATE_PAID' }
 

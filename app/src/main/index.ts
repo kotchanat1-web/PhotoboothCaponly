@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { ExposureKey, PrintSize, StudioCommand, StudioState, SwitchAction } from '../shared/studio'
+import { parseEdit } from '../shared/edit'
 import type { Snapshot, UiEvent } from '../shared/types'
 import { loadConfig, type BoothConfig } from './config'
 import type { CameraDriver, CameraStatus } from './drivers/camera'
@@ -18,7 +19,10 @@ import { MockPrinter, type PrinterDriver } from './drivers/printer'
 import { WindowsPrinter } from './drivers/printer/windows'
 import { createSwitches } from './drivers/relay/switches'
 import { FileLogger } from './logger'
-import { composeToFile } from './compose'
+import { composeLargePhotos } from './compose'
+import { PhotoEditor } from './edit/editor'
+import { FaceFinder } from './edit/faces'
+import { loadLooks } from './edit/looks'
 import { BoothMachine } from './machine'
 import { Reporter, WatchedLogger } from './reporter'
 import { RendererRpc } from './rpc'
@@ -105,6 +109,13 @@ const windowsPrinter =
       })
 const printer: PrinterDriver = windowsPrinter ?? mockPrinter
 
+// DEC-030: built by scripts/build-face.mjs
+const looksDir = resolve(config.edit.looksDir || join(dataDir, 'filters'))
+const { looks, errors: lookErrors } = loadLooks(looksDir)
+for (const e of lookErrors) logger.log('error', 'look.invalid', e)
+const faceExe = app.isPackaged ? join(process.resourcesPath, 'face', 'PhotoboothFace.exe') : join(app.getAppPath(), 'vendor', 'face', 'PhotoboothFace.exe')
+const editor = new PhotoEditor(looks, new FaceFinder(faceExe, logger))
+
 const switches = createSwitches(config.relay, logger)
 
 function createPayment(): PaymentProvider {
@@ -137,7 +148,8 @@ function createMachine(payment: PaymentProvider): BoothMachine {
     store: new FileSessionStore(sessionsDir),
     logger,
     templates: loaded.templates,
-    compose: composeToFile,
+    looks: editor.looks.filter((l) => config.edit.looks.includes(l.id)),
+    compose: (t, photos, out, edit) => composeLargePhotos(t, photos, out, editor.forPrint(edit)),
     urls: {
       capture: (sessionId, file) => `booth://capture/${sessionId}/${file}`,
       print: (sessionId, file) => `booth://print/${sessionId}/${file}`,
@@ -153,6 +165,8 @@ function createStudio(): Studio {
     templates: loaded.templates,
     printer,
     logger,
+    editor,
+    editDefaults: { looks: config.edit.looks, smooth: config.edit.smooth, blemish: config.edit.blemish },
     previewUrl: (id) => `booth://template/${encodeURIComponent(id)}/preview.png`
   })
 }
@@ -170,6 +184,7 @@ async function main(): Promise<void> {
   // booth://capture/<sessionId>/<NN.jpg>        → <sessions>/<sessionId>/captures/NN.jpg
   // booth://print/<sessionId>/<file.jpg>         → <sessions>/<sessionId>/<file.jpg>
   // booth://template/<templateId>/preview.png    → preview of a LOADED template (looked up, never a raw path)
+  // booth://edit/<sessionId>/<templateId or "photo">?look=&smooth=&blemish= → preview of the captured photos, edited (DEC-030)
   // booth://studio/thumb|photo|job|jobthumb/<id>.jpg → studio mode files, looked up by id (DEC-020)
   // booth://liveview/frame.jpg                   → current live view frame of the DSLR (drivers digicam and builtin)
   const studio = config.mode === 'studio' ? createStudio() : null
@@ -195,6 +210,21 @@ async function main(): Promise<void> {
     if (u.host === 'template') {
       const t = templatesById.get(parts[0] ?? '')
       return t?.previewPath && parts[1] === 'preview.png' ? net.fetch(pathToFileURL(t.previewPath).toString()) : notFound()
+    }
+    if (u.host === 'edit') {
+      const [id, what] = parts
+      const edit = parseEdit({ look: u.searchParams.get('look') ?? '', smooth: Number(u.searchParams.get('smooth')), blemish: u.searchParams.get('blemish') === 'true' }, editor.looks)
+      const t = templatesById.get(what ?? '')
+      if (!id || !SAFE_SEGMENT.test(id) || !edit || (!t && what !== 'photo')) return notFound()
+      const shot = (n: number) => join(sessionsDir, id, 'captures', `${String(n).padStart(2, '0')}.jpg`)
+      const made = t ? editor.previewFrame(t, t.photos.map((_, i) => shot(i + 1)), edit, 1100) : editor.previewPhoto(shot(1), edit, 220)
+      return made.then(
+        (b) => new Response(new Uint8Array(b), { headers: { 'content-type': 'image/jpeg' } }),
+        (e: unknown) => {
+          logger.log('error', 'edit.preview_failed', { error: String(e) })
+          return notFound()
+        }
+      )
     }
     const [sessionId, file] = parts
     if (!sessionId || !file || !SAFE_SEGMENT.test(sessionId) || !SAFE_FILE.test(file)) return notFound()

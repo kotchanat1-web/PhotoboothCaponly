@@ -9,6 +9,7 @@ import {
   type FrameState,
   type StudioResult
 } from '../../../shared/studio'
+import { SMOOTH_NAMES, type PhotoEdit } from '../../../shared/edit'
 import type { TemplateInfo } from '../../../shared/types'
 
 // Choose a frame for one group and print (DEC-022). The iPad shows only this; the PC has it as a fallback.
@@ -77,6 +78,7 @@ function Group(p: { s: FrameState; link: FrameLink; queue: number; photoIds: str
   const [frameId, setFrameId] = useState<string | null>(null)
   const [off, setOff] = useState<string[]>([])
   const [copies, setCopies] = useState(1)
+  const [edit, setEdit] = useState<PhotoEdit>({ look: '', smooth: p.s.edit.smooth, blemish: p.s.edit.blemish })
   const [draftId, setDraftId] = useState(newId)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -93,7 +95,7 @@ function Group(p: { s: FrameState; link: FrameLink; queue: number; photoIds: str
     setSending(true)
     setError(null)
     const r = await p.link
-      .run({ type: 'submit', draftId, queue: String(p.queue), templateId: frame.id, photoIds: autoFill(use, frame.shots) as string[], copies })
+      .run({ type: 'submit', draftId, queue: String(p.queue), templateId: frame.id, photoIds: autoFill(use, frame.shots) as string[], copies, edit })
       .catch(() => ({ ok: false as const, error: 'ส่งไม่ถึงคอม กดพิมพ์อีกครั้งได้ ระบบจะไม่พิมพ์ซ้ำ' }))
     setSending(false)
     if (!r.ok) return setError(r.error)
@@ -106,10 +108,11 @@ function Group(p: { s: FrameState; link: FrameLink; queue: number; photoIds: str
       <div className="fp-frames" style={{ '--n': Math.min(frames.length, 5) } as React.CSSProperties}>
         {frames.map((f) => (
           <button key={f.id} className={f.id === frameId ? 'on' : ''} aria-pressed={f.id === frameId} onClick={() => setFrameId(f.id)}>
-            <FrameImage frame={f} photoIds={autoFill(use, f.shots)} live={frames.length <= LIVE_PREVIEWS || f.id === frameId} link={p.link} />
+            <FrameImage frame={f} photoIds={autoFill(use, f.shots)} live={frames.length <= LIVE_PREVIEWS || f.id === frameId} link={p.link} edit={edit} />
           </button>
         ))}
       </div>
+      {p.s.looks.length > 0 && <EditBar s={p.s} edit={edit} onChange={setEdit} />}
       <footer className="fp-bar">
         <div className="fp-photos">
           <span>
@@ -147,21 +150,50 @@ function Group(p: { s: FrameState; link: FrameLink; queue: number; photoIds: str
   )
 }
 
+/** Colour look, smooth skin, pimples (DEC-030): applies to all photos of this print, the frames above show it. */
+function EditBar({ s, edit, onChange }: { s: FrameState; edit: PhotoEdit; onChange: (e: PhotoEdit) => void }) {
+  const looks = [{ id: '', name: 'ภาพเดิม' }, ...s.looks.filter((l) => s.edit.looks.includes(l.id))]
+  return (
+    <div className="fp-edit">
+      {looks.length > 1 && (
+        <div role="group" aria-label="ฟิลเตอร์สี">
+          {looks.map((l) => (
+            <button key={l.id} className={l.id === edit.look ? 'on' : ''} aria-pressed={l.id === edit.look} onClick={() => onChange({ ...edit, look: l.id })}>
+              {l.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div role="group" aria-label="หน้าเนียน">
+        <span>หน้าเนียน</span>
+        {SMOOTH_NAMES.map((name, i) => (
+          <button key={name} className={i === edit.smooth ? 'on' : ''} aria-pressed={i === edit.smooth} onClick={() => onChange({ ...edit, smooth: i as PhotoEdit['smooth'] })}>
+            {name}
+          </button>
+        ))}
+      </div>
+      <button className={edit.blemish ? 'on' : ''} aria-pressed={edit.blemish} onClick={() => onChange({ ...edit, blemish: !edit.blemish })}>
+        ลบสิว
+      </button>
+    </div>
+  )
+}
+
 /** The frame with this group's photos in it, drawn by the same code as the print. */
-function FrameImage(p: { frame: TemplateInfo; photoIds: (string | null)[]; live: boolean; link: FrameLink }) {
+function FrameImage(p: { frame: TemplateInfo; photoIds: (string | null)[]; live: boolean; link: FrameLink; edit: PhotoEdit }) {
   const [img, setImg] = useState<string | null>(null)
-  const key = `${p.frame.id}|${p.photoIds.join()}|${p.link.online}`
+  const key = `${p.frame.id}|${p.photoIds.join()}|${p.link.online}|${p.edit.look}|${p.edit.smooth}|${p.edit.blemish}`
   useEffect(() => {
     if (!p.live || !p.link.online) return
     let current = true
     p.link
-      .run({ type: 'preview', templateId: p.frame.id, photoIds: p.photoIds })
+      .run({ type: 'preview', templateId: p.frame.id, photoIds: p.photoIds, edit: p.edit })
       .then((r) => current && r.ok && r.image && setImg(r.image))
       .catch(() => undefined) // keeps the last picture; runs again when the connection is back
     return () => {
       current = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` covers the frame, photos and connection by value
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` covers the frame, photos, editing and connection by value
   }, [key, p.live])
   const src = (p.live && img) || p.link.frame(p.frame)
   return src ? <img className={p.live && !img ? 'sample' : ''} src={src} alt={p.frame.name} /> : <span>{p.frame.name}</span>

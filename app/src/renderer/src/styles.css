@@ -77,3 +77,22 @@ code { font-size: 1.8vh; word-break: break-all; opacity: 0.75; }
 .review { position: absolute; height: 80%; border: 1vh solid #fff; box-shadow: 0 0 4vh #000; }
 .review-actions { position: absolute; bottom: 4vh; display: flex; gap: 3vw; }
 button.secondary { background: #444; border: 2px solid #fff; }
+
+.screen.filter { flex-direction: row; gap: 5vw; }
+.filter .tpl-preview { height: 84vh; flex: none; background: #222; }
+.filter .tpl-preview img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.filter-side { display: flex; flex-direction: column; gap: 3vh; align-items: flex-start; min-width: 0; }
+.filter-looks { display: grid; grid-template-columns: repeat(4, minmax(0, 12vw)); gap: 1.2vw; max-height: 42vh; overflow-y: auto; }
+.filter-looks button { padding: 0.8vh; font-size: 2vh; display: grid; gap: 0.6vh; border: 4px solid transparent; }
+.filter-looks img { width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 0.6vh; display: block; }
+.filter-row { display: flex; align-items: center; gap: 1vw; font-size: 2.6vh; }
+.filter-row span { width: 9vw; text-align: left; }
+.filter-row button { border: 4px solid transparent; padding: 1.4vh 2vw; }
+.filter-side button.active { border-color: #ffd166; }
+@media (orientation: portrait) {
+  .screen.filter { flex-direction: column; gap: 2vh; }
+  .filter .tpl-preview { height: 46vh; }
+  .filter-side { align-items: center; gap: 2vh; }
+  .filter-looks { max-height: 20vh; grid-template-columns: repeat(4, minmax(0, 20vw)); }
+  .filter-row span { width: auto; }
+}

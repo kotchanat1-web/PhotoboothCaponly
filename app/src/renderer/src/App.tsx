@@ -5,6 +5,7 @@ import { CaptureStage, Instruction } from './screens/Capture'
 import { send } from './screens/common'
 import { ConfirmCancel, CreatingCharge, SelectPayment, SelectQty, WaitPayment } from './screens/Payment'
 import { CheckDevices, Composing, DeviceError, ErrorScreen, Idle, Printing, RecoverCamera, ShowQR } from './screens/Status'
+import { SelectFilter } from './screens/Filter'
 import { SelectTemplate } from './screens/Template'
 
 window.booth.handleRpc('camera:grab', grabFrame)
@@ -59,6 +60,8 @@ function render(s: Snapshot) {
     case 'Shooting':
     case 'Review':
       return <CaptureStage s={s} />
+    case 'SelectFilter':
+      return <SelectFilter s={s} />
     case 'RecoverCamera':
       return <RecoverCamera />
     case 'Compose':

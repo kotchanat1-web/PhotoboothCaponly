@@ -6,6 +6,7 @@ import type { PrinterDriver } from './drivers/printer'
 import type { RelayDriver } from './drivers/relay'
 import type { Logger } from './logger'
 import { priceFor } from './pricing'
+import { parseEdit, type LookInfo, type PhotoEdit } from '../shared/edit'
 import { upscaleFactor } from '../shared/camera'
 import type { SessionRecord, SessionStore } from './session'
 import type { TemplateDef } from './templates'
@@ -21,8 +22,10 @@ export interface MachineDeps {
   logger: Logger
   /** templates loaded from paths.templatesDir; only `visible` ones are offered to customers */
   templates: TemplateDef[]
+  /** colour looks offered to customers (DEC-030) */
+  looks?: LookInfo[]
   /** IMG-3: compose captured photos into the template → JPEG at outPath */
-  compose: (t: TemplateDef, photoPaths: string[], outPath: string) => Promise<void>
+  compose: (t: TemplateDef, photoPaths: string[], outPath: string, edit: PhotoEdit) => Promise<void>
   /** URLs the UI uses to show files */
   urls: {
     capture: (sessionId: string, fileName: string) => string
@@ -83,6 +86,8 @@ export class BoothMachine {
       templates,
       selectedTemplateId: templates[0]!.id,
       session: null,
+      edit: this.startEdit,
+      looks: d.looks ?? [],
       payment: null,
       error: null,
       liveView: {
@@ -94,6 +99,10 @@ export class BoothMachine {
       devPayment: d.payment.id === 'mock'
     }
     d.payment.onPaid((chargeId) => this.onPaid(chargeId))
+  }
+
+  private get startEdit(): PhotoEdit {
+    return { look: '', smooth: this.d.config.edit.smooth, blemish: this.d.config.edit.blemish }
   }
 
   get snapshot(): Snapshot {
@@ -130,7 +139,7 @@ export class BoothMachine {
     if (ev.type !== 'ACTIVITY') this.d.logger.log('debug', 'ui.event', { state: s, ui: ev.type })
 
     if (ev.type === 'ACTIVITY') {
-      if (PRE_PAYMENT.includes(s) || s === 'SelectTemplate') this.armTimer(s)
+      if (PRE_PAYMENT.includes(s) || s === 'SelectTemplate' || s === 'SelectFilter') this.armTimer(s)
       return
     }
 
@@ -171,6 +180,15 @@ export class BoothMachine {
         if (ev.type === 'ACCEPT_SHOT') this.acceptShot()
         else if (ev.type === 'RETAKE') this.retakeShot()
         break
+      case 'SelectFilter':
+        if (ev.type === 'SET_EDIT') {
+          const edit = parseEdit(ev.edit, this.snap.looks)
+          if (!edit) break
+          this.snap = { ...this.snap, edit }
+          this.armTimer(s)
+          this.emit()
+        } else if (ev.type === 'ACCEPT_EDIT') this.enter('Compose')
+        break
       case 'ShowQR':
         if (ev.type === 'FINISH') this.endSession('completed', 'customer finished')
         break
@@ -203,7 +221,7 @@ export class BoothMachine {
 
   private async onIdle(): Promise<void> {
     this.record = null
-    this.snap = { ...this.snap, session: null, payment: null, error: null, selectedTemplateId: this.offered[0]!.id }
+    this.snap = { ...this.snap, session: null, edit: this.startEdit, payment: null, error: null, selectedTemplateId: this.offered[0]!.id }
     this.emit()
     void this.relay('paid', false)
     void this.relay('sessionActive', false)
@@ -413,7 +431,7 @@ export class BoothMachine {
     this.enter('Countdown')
   }
 
-  /** Review → next shot, or Compose after the last one (customer tap or Review timeout). */
+  /** Review → next shot, or SelectFilter after the last one (customer tap or Review timeout). */
   private acceptShot(): void {
     const sv = this.snap.session!
     if (sv.shotIndex < sv.shotsTotal) this.beginShot(sv.shotIndex + 1)
@@ -532,6 +550,7 @@ export class BoothMachine {
       Shooting: t.shooting,
       RecoverCamera: t.recoverCamera,
       Review: t.review,
+      SelectFilter: t.selectFilter,
       Compose: t.compose,
       Print: t.print,
       ShowQR: t.showQr,
@@ -600,6 +619,8 @@ export class BoothMachine {
         return this.fail('CAPTURE_FAILED', 'กู้กล้องไม่ทันเวลา', this.isPaid())
       case 'Review':
         return this.acceptShot()
+      case 'SelectFilter': // BR-02: paid, go on with what is chosen
+        return this.enter('Compose')
       case 'Compose':
         return this.fail('COMPOSE_TIMEOUT', 'ประกอบรูปไม่ทันเวลา', this.isPaid())
       case 'Print':
@@ -616,7 +637,7 @@ export class BoothMachine {
 
   private finishCapture(): void {
     this.note('capture.done', `${this.record?.captures.length ?? 0} shots`)
-    this.enter('Compose')
+    this.enter(this.d.config.edit.boothStep ? 'SelectFilter' : 'Compose')
   }
 
   /** PRN-4: kiosk prints what was paid for; event prints config.event.printCopies (MODE-3 pending User). */
@@ -634,7 +655,9 @@ export class BoothMachine {
     const photoPaths = t.photos.map((_, i) => join(this.d.store.captureDir(rec), rec.captures[i] ?? ''))
     try {
       const started = this.now()
-      await this.d.compose(t, photoPaths, outPath)
+      const { edit } = this.snap
+      this.note('compose.edit', `look=${edit.look || '-'} smooth=${edit.smooth} blemish=${edit.blemish}`)
+      await this.d.compose(t, photoPaths, outPath, edit)
       if (epoch !== this.epoch) return
       const copies = this.copiesForSession()
       rec.print = { file: fileName, copies, status: 'pending' }

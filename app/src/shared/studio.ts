@@ -1,5 +1,6 @@
 // Types shared by main and renderer for the `studio` mode (DEC-020):
 // the photographer taps "next queue" and shoots, staff pick the frame and print, guests fetch photos by queue number.
+import type { LookInfo, PhotoEdit } from './edit'
 import type { TemplateInfo } from './types'
 
 export interface StudioPhoto {
@@ -32,8 +33,17 @@ export interface StudioJob {
   status: JobStatus
   error: string | null
   createdAt: string
+  /** absent = as taken (jobs made before DEC-030) */
+  edit?: PhotoEdit
   /** true once the framed image file exists */
   composed: boolean
+}
+
+/** Set on the setup page for the whole event. */
+export interface EventEdit {
+  looks: string[]
+  smooth: PhotoEdit['smooth']
+  blemish: boolean
 }
 
 export interface StudioState {
@@ -49,6 +59,9 @@ export interface StudioState {
   lastQueue: number
   /** frame ids offered at this event, in order; empty = all */
   frames: string[]
+  /** every look there is; `edit` = those offered at this event and how each group starts (DEC-030) */
+  looks: LookInfo[]
+  edit: EventEdit
   photos: StudioPhoto[]
   jobs: StudioJob[]
   ingest: { ok: boolean; error: string | null; lastPhotoAt: string | null; rejected: string[]; rawSeen: boolean }
@@ -65,8 +78,9 @@ export type StudioCommand =
   /** test shots and bad shots; the file in the camera folder stays */
   | { type: 'deletePhotos'; photoIds: string[] }
   | { type: 'setFrames'; frames: string[] }
-  | { type: 'submit'; draftId: string; queue: string; templateId: string; photoIds: string[]; copies: number }
-  | { type: 'preview'; templateId: string; photoIds: (string | null)[] }
+  | { type: 'setEdit'; edit: EventEdit }
+  | { type: 'submit'; draftId: string; queue: string; templateId: string; photoIds: string[]; copies: number; edit?: PhotoEdit }
+  | { type: 'preview'; templateId: string; photoIds: (string | null)[]; edit?: PhotoEdit }
   | { type: 'reprint'; jobId: string; copies: number }
   | { type: 'cancel'; jobId: string }
   | { type: 'setQueue'; jobId: string; queue: string }
@@ -115,7 +129,7 @@ export function summarizeQueues(s: Pick<StudioState, 'photos' | 'jobs' | 'curren
 }
 
 /** What the iPad gets: enough to choose a frame, nothing about this PC. */
-export type FrameState = Pick<StudioState, 'eventName' | 'currentQueue' | 'lastQueue' | 'frames' | 'templates' | 'photos' | 'jobs' | 'maxCopies'>
+export type FrameState = Pick<StudioState, 'eventName' | 'currentQueue' | 'lastQueue' | 'frames' | 'templates' | 'photos' | 'jobs' | 'maxCopies' | 'looks' | 'edit'>
 
 /** The only things an iPad may ask for. */
 export type FrameCommand = Extract<StudioCommand, { type: 'submit' | 'preview' }>

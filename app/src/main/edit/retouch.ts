@@ -1,0 +1,348 @@
+import { createCanvas, type Canvas } from '@napi-rs/canvas'
+import type { PhotoEdit } from '../../shared/edit'
+import { pauseForOthers, ROWS, type Pixels } from './pixels'
+
+// DEC-030: smooth skin and pimple removal, calculated on this PC.
+// The decisions are made on a small copy, only their result is laid over the full picture,
+// so pores, hair and lashes keep their sharpness and a print costs about a second.
+
+/** pixels of the picture it belongs to; the box is tight: brows to chin, temple to temple */
+export interface Face {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+type Plane = Float32Array
+
+/** Longest side of the copy used for smoothing. */
+const SMALL = 1000
+/** Width of a face on the copy used for finding pimples. */
+const FACE_PX = 320
+const SMOOTH = [
+  { amount: 0, edge: 0 },
+  { amount: 0.5, edge: 7 },
+  { amount: 0.72, edge: 10 },
+  { amount: 0.9, edge: 14 }
+] as const
+
+export async function retouch(canvas: Canvas, faces: Face[], e: Pick<PhotoEdit, 'smooth' | 'blemish'>): Promise<void> {
+  const ctx = canvas.getContext('2d')
+  if (e.blemish) {
+    for (const f of faces) {
+      removeBlemishes(canvas, f)
+      await pauseForOthers()
+    }
+  }
+  if (e.smooth === 0) return
+  const layer = smoothLayer(canvas, faces, e.smooth)
+  await pauseForOthers()
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
+  await blend(img, layer)
+  ctx.putImageData(img, 0, 0)
+}
+
+// ---------------------------------------------------------------------------------------------- helpers
+
+function shrunk(src: Canvas, box: Face, w: number, h: number): Pixels {
+  const c = createCanvas(w, h)
+  const g = c.getContext('2d')
+  g.imageSmoothingQuality = 'high'
+  g.drawImage(src, box.x, box.y, box.w, box.h, 0, 0, w, h)
+  return g.getImageData(0, 0, w, h)
+}
+
+/** Average over a (2r+1)² square, edges use what is there. */
+export function boxBlur(src: Plane, w: number, h: number, r: number): Plane {
+  const tmp = new Float32Array(src.length)
+  const out = new Float32Array(src.length)
+  for (let y = 0; y < h; y++) {
+    const o = y * w
+    let sum = 0
+    for (let x = 0; x <= Math.min(r, w - 1); x++) sum += src[o + x]!
+    for (let x = 0; x < w; x++) {
+      tmp[o + x] = sum / (Math.min(w - 1, x + r) - Math.max(0, x - r) + 1)
+      if (x + r + 1 < w) sum += src[o + x + r + 1]!
+      if (x - r >= 0) sum -= src[o + x - r]!
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let sum = 0
+    for (let y = 0; y <= Math.min(r, h - 1); y++) sum += tmp[y * w + x]!
+    for (let y = 0; y < h; y++) {
+      out[y * w + x] = sum / (Math.min(h - 1, y + r) - Math.max(0, y - r) + 1)
+      if (y + r + 1 < h) sum += tmp[(y + r + 1) * w + x]!
+      if (y - r >= 0) sum -= tmp[(y - r) * w + x]!
+    }
+  }
+  return out
+}
+
+interface Split {
+  rgb: [Plane, Plane, Plane]
+  y: Plane
+  cb: Plane
+  cr: Plane
+}
+
+function split(p: Pixels): Split {
+  const n = p.width * p.height
+  const plane = () => new Float32Array(n)
+  const s: Split = { rgb: [plane(), plane(), plane()], y: plane(), cb: plane(), cr: plane() }
+  for (let i = 0; i < n; i++) {
+    const r = (s.rgb[0][i] = p.data[i * 4]!)
+    const g = (s.rgb[1][i] = p.data[i * 4 + 1]!)
+    const b = (s.rgb[2][i] = p.data[i * 4 + 2]!)
+    s.y[i] = 0.299 * r + 0.587 * g + 0.114 * b
+    s.cb[i] = -0.1687 * r - 0.3313 * g + 0.5 * b
+    s.cr[i] = 0.5 * r - 0.4187 * g - 0.0813 * b
+  }
+  return s
+}
+
+const median = (v: number[]) => v.sort((a, b) => a - b)[v.length >> 1]!
+
+interface Skin {
+  y: number
+  cb: number
+  cr: number
+}
+/** Used when no face was found: the middle of what cameras make of skin, light to dark. */
+const ANY_SKIN: Skin = { y: 150, cb: -14, cr: 22 }
+
+/** The colour of these cheeks and this nose under this light. */
+function skinOf(s: Split, w: number, h: number, f: Face): Skin {
+  const pick: Skin[] = []
+  for (let y = Math.max(0, Math.round(f.y + f.h * 0.35)); y < Math.min(h, f.y + f.h * 0.65); y++)
+    for (let x = Math.max(0, Math.round(f.x + f.w * 0.2)); x < Math.min(w, f.x + f.w * 0.8); x++) {
+      const i = y * w + x
+      pick.push({ y: s.y[i]!, cb: s.cb[i]!, cr: s.cr[i]! })
+    }
+  if (pick.length < 9) return ANY_SKIN
+  return { y: median(pick.map((p) => p.y)), cb: median(pick.map((p) => p.cb)), cr: median(pick.map((p) => p.cr)) }
+}
+
+/** 1 = the colour of one of these skins, 0 = something else */
+function skinMask(s: Split, skins: Skin[]): Plane {
+  const m = new Float32Array(s.y.length)
+  for (let i = 0; i < m.length; i++) {
+    let best = 9
+    for (const k of skins) {
+      // light skin in shade loses colour with its brightness → compare colour per brightness
+      const scale = Math.min(1.6, Math.max(0.6, k.y / Math.max(20, s.y[i]!)))
+      best = Math.min(best, Math.hypot((s.cb[i]! * scale - k.cb) / 9, (s.cr[i]! * scale - k.cr) / 11, Math.max(0, k.y * 0.5 - s.y[i]!) / 10))
+    }
+    const t = Math.min(1, Math.max(0, (2.2 - best) / 1.1))
+    m[i] = t * t * (3 - 2 * t)
+  }
+  return m
+}
+
+// ---------------------------------------------------------------------------------------------- smooth skin
+
+interface Layer {
+  w: number
+  h: number
+  /** how much of the picture is replaced (0..1) and by what (already multiplied by it) */
+  part: Plane
+  rgb: [Plane, Plane, Plane]
+}
+
+/** An edge-keeping average (guided filter): flat skin becomes its surroundings, edges and features stay. */
+function smoothLayer(canvas: Canvas, faces: Face[], level: 1 | 2 | 3): Layer {
+  const s = Math.min(1, SMALL / Math.max(canvas.width, canvas.height))
+  const w = Math.max(1, Math.round(canvas.width * s))
+  const h = Math.max(1, Math.round(canvas.height * s))
+  const sp = split(shrunk(canvas, { x: 0, y: 0, w: canvas.width, h: canvas.height }, w, h))
+  const small = faces.map((f) => ({ x: f.x * s, y: f.y * s, w: f.w * s, h: f.h * s }))
+  const mask = boxBlur(skinMask(sp, small.length ? small.map((f) => skinOf(sp, w, h, f)) : [ANY_SKIN]), w, h, 1)
+  const faceW = small.length ? median(small.map((f) => f.w)) : Math.min(w, h) * 0.2
+  const r = Math.max(1, Math.round(faceW * 0.045))
+  const { amount, edge } = SMOOTH[level]
+
+  const mean = boxBlur(sp.y, w, h, r)
+  const square = boxBlur(sp.y.map((v) => v * v), w, h, r)
+  const part = new Float32Array(w * h)
+  for (let i = 0; i < part.length; i++) {
+    const variance = Math.max(0, square[i]! - mean[i]! * mean[i]!)
+    part[i] = amount * mask[i]! * (edge * edge / (variance + edge * edge)) ** 2
+  }
+  const rgb = sp.rgb.map((c) => {
+    const m = boxBlur(c, w, h, r)
+    return boxBlur(m.map((v, i) => v * part[i]!), w, h, 1)
+  }) as Layer['rgb']
+  return { w, h, part: boxBlur(part, w, h, 1), rgb }
+}
+
+/** picture = picture × (1 − part) + layer, the layer enlarged without steps */
+async function blend(img: Pixels, l: Layer): Promise<void> {
+  const d = img.data
+  const x0 = new Int32Array(img.width)
+  const fx = new Float32Array(img.width)
+  for (let x = 0; x < img.width; x++) {
+    const p = Math.min(l.w - 1, Math.max(0, ((x + 0.5) * l.w) / img.width - 0.5))
+    x0[x] = Math.min(Math.max(0, l.w - 2), Math.floor(p))
+    fx[x] = p - x0[x]!
+  }
+  const right = l.w > 1 ? 1 : 0
+  for (let y = 0; y < img.height; y++) {
+    if (y % ROWS === ROWS - 1) await pauseForOthers()
+    const p = Math.min(l.h - 1, Math.max(0, ((y + 0.5) * l.h) / img.height - 0.5))
+    const y0 = Math.min(Math.max(0, l.h - 2), Math.floor(p))
+    const fy = p - y0
+    blendRow(d, y * img.width * 4, img.width, y0 * l.w, fy, l.h > 1 ? l.w : 0, right, x0, fx, l.part, l.rgb[0], l.rgb[1], l.rgb[2])
+  }
+}
+
+/** On its own and with plain arguments: 10 times faster than inside the loop above. */
+function blendRow(d: Uint8ClampedArray, i: number, width: number, row: number, fy: number, below: number, right: number, x0: Int32Array, fx: Float32Array, part: Plane, r: Plane, g: Plane, b: Plane): void {
+  for (let x = 0; x < width; x++, i += 4) {
+    const a = row + x0[x]!
+    const e = a + below
+    const wd = fx[x]! * fy
+    const wb = fx[x]! - wd
+    const wc = fy - wd
+    const wa = 1 - fx[x]! - wc
+    const p = part[a]! * wa + part[a + right]! * wb + part[e]! * wc + part[e + right]! * wd
+    if (p < 0.004) continue
+    d[i] = d[i]! * (1 - p) + r[a]! * wa + r[a + right]! * wb + r[e]! * wc + r[e + right]! * wd
+    d[i + 1] = d[i + 1]! * (1 - p) + g[a]! * wa + g[a + right]! * wb + g[e]! * wc + g[e + right]! * wd
+    d[i + 2] = d[i + 2]! * (1 - p) + b[a]! * wa + b[a + right]! * wb + b[e]! * wc + b[e + right]! * wd
+  }
+}
+
+// ---------------------------------------------------------------------------------------------- pimples
+
+/**
+ * Small round spots that are redder or a little darker than the skin around them are filled with that skin.
+ * Anything large, long, very dark or next to something that is not skin (eyes, brows, lips, nostrils, beard) is left alone,
+ * and so are dark moles: they belong to the person.
+ */
+function removeBlemishes(canvas: Canvas, face: Face): void {
+  // forehead included, the detector's box starts at the brows
+  const x0 = Math.max(0, Math.floor(face.x - face.w * 0.15))
+  const y0 = Math.max(0, Math.floor(face.y - face.h * 0.35))
+  const area: Face = { x: x0, y: y0, w: Math.min(canvas.width, Math.ceil(face.x + face.w * 1.15)) - x0, h: Math.min(canvas.height, Math.ceil(face.y + face.h * 1.1)) - y0 }
+  if (area.w < 24 || area.h < 24) return
+  const s = Math.min(1, FACE_PX / face.w)
+  const w = Math.round(area.w * s)
+  const h = Math.round(area.h * s)
+  const fw = face.w * s
+  const sp = split(shrunk(canvas, area, w, h))
+  const skin = skinMask(sp, [skinOf(sp, w, h, { x: (face.x - x0) * s, y: (face.y - y0) * s, w: fw, h: face.h * s })])
+  const n = w * h
+  const around = Math.max(3, Math.round(fw * 0.05))
+
+  // the skin around every point, spots and everything that is not skin left out
+  const surroundings = (weight: Plane) => {
+    const total = boxBlur(weight, w, h, around)
+    const of = (c: Plane) => boxBlur(c.map((v, i) => v * weight[i]!), w, h, around).map((v, i) => v / Math.max(0.02, total[i]!))
+    return { total, y: of(sp.y), cr: of(sp.cr), rgb: sp.rgb.map(of) as Layer['rgb'] }
+  }
+  const fine = { y: boxBlur(sp.y, w, h, 1), cr: boxBlur(sp.cr, w, h, 1) }
+  let base = surroundings(skin.map((v, i) => (sp.y[i]! > 40 ? v : 0)))
+  const dark = (i: number) => base.y[i]! - fine.y[i]!
+  const red = (i: number) => fine.cr[i]! - base.cr[i]!
+  base = surroundings(skin.map((v, i) => (dark(i) > 5 || red(i) > 2.5 ? 0 : v)))
+
+  // A pimple stands out on every side, a shadow, a fold or the edge of the beard does not:
+  // compare each point with its surroundings in 8 directions and count the second weakest difference.
+  const stands = new Float32Array(n)
+  for (const reach of [0.02, 0.035, 0.055]) {
+    const d = Math.max(2, Math.round(fw * reach))
+    const q = Math.max(1, Math.round(d * 0.7))
+    const steps = [d, -d, d * w, -d * w, q * w + q, q * w - q, -q * w + q, -q * w - q]
+    for (let y = d; y < h - d; y++)
+      for (let x = d; x < w - d; x++) {
+        const i = y * w + x
+        if (skin[i]! < 0.1 && base.total[i]! < 0.4) continue
+        let least = Infinity
+        let second = Infinity
+        for (const o of steps) {
+          const j = i + o
+          const v = 0.7 * Math.min(25, fine.y[j]! - fine.y[i]!) + 1.6 * (fine.cr[i]! - fine.cr[j]!)
+          if (v < least) ((second = least), (least = v))
+          else if (v < second) second = v
+        }
+        if (least > 0 && second > stands[i]!) stands[i] = second
+      }
+  }
+  const spot = new Uint8Array(n)
+  for (let i = 0; i < n; i++) if (stands[i]! > 5 && base.total[i]! > 0.2) spot[i] = 1
+
+  const fill = new Float32Array(n)
+  const maxSize = Math.max(4, fw * 0.1)
+  const seen = new Uint8Array(n)
+  for (let start = 0; start < n; start++) {
+    if (!spot[start] || seen[start]) continue
+    const part = [start]
+    seen[start] = 1
+    let [left, right, top, bottom] = [w, 0, h, 0]
+    let darkest = 0
+    let redness = 0
+    for (let q = 0; q < part.length; q++) {
+      const i = part[q]!
+      const x = i % w
+      const y = (i - x) / w
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+      top = Math.min(top, y)
+      bottom = Math.max(bottom, y)
+      darkest = Math.max(darkest, dark(i))
+      redness = Math.max(redness, red(i))
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const j = i + dy * w + dx
+          if (x + dx >= 0 && x + dx < w && y + dy >= 0 && y + dy < h && spot[j] && !seen[j]) {
+            seen[j] = 1
+            part.push(j)
+          }
+        }
+    }
+    const [bw, bh] = [right - left + 1, bottom - top + 1]
+    if (Math.max(bw, bh) > maxSize || Math.max(bw, bh) > 2.4 * Math.min(bw, bh) + 1 || part.length < 0.4 * bw * bh || part.length < 3) continue
+    if (darkest > 90 || darkest > 22 + 4 * Math.max(0, redness - 2)) continue
+    // clean skin all the way round?
+    const gap = Math.max(2, Math.round(fw * 0.015))
+    let ring = 0
+    let clean = 0
+    for (let y = top - gap - 1; y <= bottom + gap + 1; y++)
+      for (let x = left - gap - 1; x <= right + gap + 1; x++) {
+        if (x > left - gap && x < right + gap && y > top - gap && y < bottom + gap) continue
+        ring++
+        if (x < 0 || y < 0 || x >= w || y >= h) continue
+        const i = y * w + x
+        if (skin[i]! > 0.5 && dark(i) < 16 && dark(i) > -22) clean++
+      }
+    if (clean < ring * 0.8) continue
+    for (const i of part) fill[i] = 1
+    // the faint rim of a large one is below the limit
+    const rx = bw * 0.62
+    const ry = bh * 0.62
+    for (let y = Math.max(0, Math.floor(top - ry)); y < Math.min(h, bottom + ry); y++)
+      for (let x = Math.max(0, Math.floor(left - rx)); x < Math.min(w, right + rx); x++) if (((x - (left + right) / 2) / rx) ** 2 + ((y - (top + bottom) / 2) / ry) ** 2 <= 1) fill[y * w + x] = 1
+  }
+  if (!fill.some((v) => v)) return
+
+  // a little beyond the spot, with a soft edge
+  const grow = Math.max(1, Math.round(fw * 0.008))
+  const soft = boxBlur(boxBlur(fill, w, h, grow).map((v) => Math.min(1, v * (2 * grow + 1) ** 2 * 0.5)), w, h, 1)
+  const low = sp.rgb.map((c) => boxBlur(c, w, h, 1))
+  const ctx = canvas.getContext('2d')
+  const img = ctx.getImageData(area.x, area.y, area.w, area.h)
+  for (let y = 0; y < area.h; y++)
+    for (let x = 0; x < area.w; x++) {
+      const px = Math.min(w - 1.001, Math.max(0, ((x + 0.5) * w) / area.w - 0.5))
+      const py = Math.min(h - 1.001, Math.max(0, ((y + 0.5) * h) / area.h - 0.5))
+      const i = Math.floor(py) * w + Math.floor(px)
+      const fx = px % 1
+      const fy = py % 1
+      const at = (c: Plane) => (c[i]! * (1 - fx) + c[i + 1]! * fx) * (1 - fy) + (c[i + w]! * (1 - fx) + c[i + w + 1]! * fx) * fy
+      const m = at(soft)
+      if (m < 0.004) continue
+      const o = (y * area.w + x) * 4
+      for (let k = 0; k < 3; k++) img.data[o + k] = img.data[o + k]! + m * (at(base.rgb[k]!) - at(low[k]!))
+    }
+  ctx.putImageData(img, area.x, area.y)
+}

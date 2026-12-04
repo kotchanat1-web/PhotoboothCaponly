@@ -2,10 +2,12 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFil
 import { readFile, rename, rm, statfs, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { createCanvas, loadImage, type Canvas, type Image } from '@napi-rs/canvas'
-import { parseQueue, type StudioCommand, type StudioJob, type StudioPhoto, type StudioResult, type StudioState } from '../../shared/studio'
+import { NO_EDIT, parseEdit, type PhotoEdit } from '../../shared/edit'
+import { parseQueue, type EventEdit, type StudioCommand, type StudioJob, type StudioPhoto, type StudioResult, type StudioState } from '../../shared/studio'
 import type { BoothConfig } from '../config'
-import { composeLargePhotos, freeImages, renderTemplate, type PhotoSource } from '../compose'
+import { composeLargePhotos, freeImages, renderTemplate, type PhotoSource, type SlotEdit } from '../compose'
 import type { PrinterDriver } from '../drivers/printer'
+import type { PhotoEditor } from '../edit/editor'
 import type { Logger } from '../logger'
 import type { TemplateDef } from '../templates'
 import { exifTime, FolderScanner, ShotClock, type FoundFile } from './ingest'
@@ -19,6 +21,8 @@ interface Persisted {
   /** which queue was open from which moment (epoch ms) */
   turns: { queue: number; at: number }[]
   frames: string[]
+  /** absent = the values of config.edit */
+  edit?: EventEdit
   /** camera folders whose existing files were already noted as "before this event" */
   baselines: string[]
   /** keys of files that must not be imported (again): old files, imported files, unreadable files */
@@ -35,7 +39,10 @@ export interface StudioDeps {
   printer: PrinterDriver
   logger: Logger
   previewUrl: (templateId: string) => string
-  compose?: (t: TemplateDef, photoPaths: string[], outPath: string) => Promise<void>
+  /** absent = photos are printed as taken */
+  editor?: PhotoEditor
+  editDefaults?: EventEdit
+  compose?: (t: TemplateDef, photoPaths: string[], outPath: string, edit?: SlotEdit) => Promise<void>
   /** ms between attempts while the printer is not ready */
   printerRetryMs?: number
   freeBytes?: (dir: string) => Promise<number>
@@ -143,6 +150,8 @@ export class Studio {
       currentQueue: this.s.turns.at(-1)?.queue ?? null,
       lastQueue: this.s.lastQueue,
       frames: this.s.frames,
+      looks: this.d.editor?.looks ?? [],
+      edit: this.eventEdit,
       photos: this.s.photos,
       jobs: this.s.jobs,
       ingest: this.ingest,
@@ -200,8 +209,17 @@ export class Studio {
           this.changed('studio.frames', { frames: this.s.frames })
           return { ok: true }
         }
-        case 'preview':
-          return { ok: true, image: await this.preview(cmd.templateId, cmd.photoIds) }
+        case 'setEdit': {
+          const start = parseEdit({ ...cmd.edit, look: '' }, [])!
+          const known = (this.d.editor?.looks ?? []).map((l) => l.id)
+          this.s.edit = { looks: known.filter((id) => cmd.edit.looks.includes(id)), smooth: start.smooth, blemish: start.blemish }
+          this.changed('studio.edit', { ...this.s.edit })
+          return { ok: true }
+        }
+        case 'preview': {
+          const edit = this.parseEdit(cmd.edit)
+          return edit ? { ok: true, image: await this.preview(cmd.templateId, cmd.photoIds, edit) } : { ok: false, error: 'ไม่พบฟิลเตอร์นี้' }
+        }
         case 'reprint':
           return this.reprint(cmd.jobId, cmd.copies)
         case 'cancel': {
@@ -355,12 +373,15 @@ export class Studio {
       return { ok: false, error: `กรอบนี้ต้องเลือกรูป ${t.photos.length} รูป` }
     }
     if (!this.validCopies(cmd.copies)) return { ok: false, error: this.copiesError() }
+    const edit = this.parseEdit(cmd.edit)
+    if (!edit) return { ok: false, error: 'ไม่พบฟิลเตอร์นี้' }
     const job: StudioJob = {
       id: `J${String(this.s.nextJob++).padStart(5, '0')}`,
       draftId: cmd.draftId,
       queue,
       templateId: t.id,
       photoIds: [...cmd.photoIds],
+      edit,
       copies: cmd.copies,
       printedCopies: 0,
       status: 'composing',
@@ -369,7 +390,7 @@ export class Studio {
       composed: false
     }
     this.s.jobs.push(job)
-    this.changed('studio.job_created', { job: job.id, queue, template: t.id, copies: job.copies })
+    this.changed('studio.job_created', { job: job.id, queue, template: t.id, copies: job.copies, ...edit })
     void this.runCompose()
     return { ok: true, jobId: job.id }
   }
@@ -399,7 +420,7 @@ export class Studio {
           if (!t) throw new Error(`ไม่พบกรอบ ${j.templateId}`)
           const tmp = `${this.printPath(j.id)}.tmp`
           const t0 = Date.now()
-          await this.compose(t, j.photoIds.map((id) => this.photoPath(id)), tmp)
+          await this.compose(t, j.photoIds.map((id) => this.photoPath(id)), tmp, this.d.editor?.forPrint(j.edit ?? NO_EDIT))
           await rename(tmp, this.printPath(j.id))
           // small picture for the queue list; without it the list falls back to the full file
           await loadImage(this.printPath(j.id))
@@ -485,13 +506,14 @@ export class Studio {
   }
 
   /** Same renderer as the print, fed with thumbnails → what staff see is what gets printed. */
-  private async preview(templateId: string, photoIds: (string | null)[]): Promise<string> {
+  private async preview(templateId: string, photoIds: (string | null)[], edit: PhotoEdit): Promise<string> {
     const t = this.template(templateId)
     if (!t) throw new Error('ไม่พบกรอบนี้')
     const photos: PhotoSource[] = await Promise.all(
       t.photos.map(async (_, i): Promise<PhotoSource> => {
         const id = photoIds[i]
-        return id && this.photo(id) ? loadImage(this.thumbPath(id)) : { fill: '#9aa0a6' }
+        if (!id || !this.photo(id)) return { fill: '#9aa0a6' }
+        return this.d.editor ? this.d.editor.preview(this.photoPath(id), edit, this.thumbPath(id)) : loadImage(this.thumbPath(id))
       })
     )
     const full = await renderTemplate(t, photos)
@@ -500,6 +522,11 @@ export class Studio {
 
   // ------------------------------------------------------------------------------------------ helpers
 
+  private get eventEdit(): EventEdit {
+    const e = this.s.edit ?? this.d.editDefaults ?? { looks: [], smooth: 0, blemish: false }
+    return { ...e, looks: e.looks.filter((id) => this.d.editor?.looks.some((l) => l.id === id)) }
+  }
+  private parseEdit = (x: unknown) => (this.d.editor ? parseEdit(x, this.d.editor.looks) : NO_EDIT)
   private issued = (q: number) => Number.isInteger(q) && q >= 1 && q <= this.s.lastQueue
   private photo = (id: string) => this.s.photos.find((p) => p.id === id)
   private job = (id: string) => this.s.jobs.find((j) => j.id === id)

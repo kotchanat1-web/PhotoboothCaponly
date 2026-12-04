@@ -16,7 +16,8 @@
 - **ตัวคุมกล้องของเราเอง (CHG-021, DEC-027)** — แทน digiCamControl ได้ทั้งสองโหมด เปิดใช้ด้วย `studio.camera` / `camera.driver` = `"builtin"` (docs/CAMERA-BUILTIN.md); **ยังไม่ได้ลองกับกล้องจริง ค่าเริ่มต้นยังเป็น digiCamControl**
 - **พิมพ์ผ่าน Windows (CHG-022, DEC-028)** — เลือกปริ้นเตอร์ในหน้าตั้งค่าของโหมด studio (docs/PRINTER-SETUP.md); ลองกับ Print to PDF แล้ว **ยังไม่ได้ลองเครื่องจริง**
 - **คุมไฟ (CHG-023, DEC-029)** — ปุ่ม เปิด/ปิด/รีเซ็ต ในหน้าตั้งค่า (docs/POWER-SETUP.md); ค่าเริ่มต้นเป็นโหมดจำลอง **User ยังไม่ได้เลือกสวิตช์**
-- PRD v1.15, DEC-001..029
+- **แต่งรูป (CHG-024, DEC-030)** — ฟิลเตอร์ 14 แบบ + `.cube`, หน้าเนียน, ลบสิว (docs/EDITING.md) **ยังไม่ได้ลองกับสิวจริงจากกล้องจริง**
+- PRD v1.16, DEC-001..030
 - Business rules (PRD หัวข้อ 4) ยังเป็นร่างเสนอ BR-01..07 — ยังไม่ล็อก 🔒 (โค้ดทำตามร่างไว้แล้ว: BR-01, BR-02, BR-05, BR-06)
 - เครื่องพัฒนา Windows ตอนนี้ (2026-12-04): `local.json` = โหมด `studio` งาน `demo`, โฟลเดอร์กล้อง `D:/EventPhotos/demo-camera`, รูปตัวอย่าง `D:/EventPhotos/demo-samples`; กลับโหมดตู้ = ลบ `"mode"`; เปิดโปรแกรมด้วย `start-photobooth.cmd`
 
@@ -32,7 +33,8 @@ npm install
 node node_modules/electron/install.js   # ISS-002
 npm run build:camera                    # ต้องมี digiCamControl 2.1.7 ในเครื่องพัฒนา (CHG-021)
 npm run build:print                     # ตัวสั่งพิมพ์ (CHG-022)
-npm test                                # 240/240 (CHG-023)
+npm run build:face                      # ตัวหาใบหน้า (CHG-024)
+npm test                                # 253/253 (CHG-024)
 npm run dev
 ```
 - ต้องติดตั้ง Node.js LTS (x64) และ Git for Windows ก่อน (เครื่องนี้: Node v22.23.2, npm 12.0.2)
@@ -54,6 +56,7 @@ npm run dev         # เปิดแอป
 - ปริ้นเตอร์จำลองคัดลอกไฟล์ตามจำนวนใบไปที่ `.../photobooth/mock-printer/`
 
 ## ทำเสร็จรอบล่าสุด
+- CHG-024: ฟิลเตอร์ หน้าเนียน ลบสิว ทั้ง Event และตู้
 - CHG-023: ระบบคุมไฟผ่านสวิตช์เครือข่ายหรือบอร์ดรีเลย์
 - CHG-022: พิมพ์ออกเครื่องปริ้นท์จริงผ่านไดรเวอร์ Windows + หน้าเลือกปริ้นเตอร์ + พิมพ์ทดสอบ
 - CHG-021: ตัวคุมกล้องในโปรแกรมเราเอง ทดสอบด้วยกล้องจำลองทั้งโหมด Event และตู้

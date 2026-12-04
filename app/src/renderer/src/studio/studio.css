@@ -100,3 +100,8 @@
   align-items: center;
   margin: 8px 0;
 }
+.fp-edit { flex: none; display: flex; align-items: center; gap: 18px; padding: 10px 14px 0; background: var(--panel); overflow-x: auto; white-space: nowrap; }
+.fp-edit div { display: flex; align-items: center; gap: 6px; }
+.studio .fp-edit button { min-height: 46px; padding: 8px 13px; }
+.fp-edit span, .st-looks span { color: var(--dim); }
+.st-looks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 14px; }

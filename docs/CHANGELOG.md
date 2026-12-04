@@ -2,6 +2,15 @@
 
 > รายการใหม่อยู่บนสุด (RULES หัวข้อ 11)
 
+### CHG-024 | 2026-12-05 | ฟิลเตอร์ หน้าเนียน ลบสิว (อยู่ใน 0.4.0)
+- คำขอ: "อยากพัฒนาให้สามารถ add fliter มีการใส่ function ลบสิว หรือทำให้หน้าเนีนยด้วย"
+- อ้างอิง: DEC-030, IMG-1, IMG-2, IMG-7, BR-02
+- ไฟล์ที่สร้างใหม่: `app/src/main/edit/*`, `app/src/shared/edit.ts`, `app/face/PhotoboothFace.cs`, `app/scripts/build-face.mjs`, `app/src/renderer/src/screens/Filter.tsx`, `app/tests/edit.test.ts`, `docs/EDITING.md`
+- ไฟล์ที่แก้: `compose.ts`, `studio.ts`, `remote.ts`, `machine.ts` (state `SelectFilter`; ตู้เปลี่ยนจาก `composeToFile` เป็น `composeLargePhotos`), `index.ts`, `config.ts` + `default.json` (`edit`, `timeoutsSec.selectFilter`), `shared/*`, `FramePicker.tsx`, `StudioApp.tsx`, `App.tsx`, `strings.ts`, css, `package.json`, tests
+- ทดสอบ: 253/253 ✅ (+13), `tsc` ✅; โปรแกรมที่แพ็กแล้ว ทั้ง Event และตู้ (กล้องจำลอง จ่ายเงินจำลอง พิมพ์ลงไฟล์) เลือกฟิลเตอร์แล้วพิมพ์ครบวงจร ✅; ดูด้วยตากับรูปคน 8 คนหลายสีผิว สิวที่ใช้ทดสอบเป็นจุดที่วาดเพิ่ม; รูปขนาด 15 MP ใช้เวลาแต่งราว 1.2 วินาที; ประกอบ 1 งานพร้อมแต่ง ~1 วินาที
+- ⏳ ยังไม่ได้ทดสอบ: สิวจริงจากกล้องจริง, ไฟจริงของงาน, คนกลุ่มใหญ่, iPad จริง, สีบนกระดาษ DNP
+- อนุมัติโดย: User
+
 ### CHG-023 | 2026-12-05 | ระบบคุมไฟ เปิด ปิด รีเซ็ต
 - คำขอ: "ทำเพิ่มเรื่องระบบคุมไฟ ในอนาคตโดยใช้สวิต โดยสามารถสั่งให้ไฟเปิด หรือ ปิด รีเซ็ตได้"
 - อ้างอิง: DEC-029, HW-1, HW-2, HW-4, CAM-7

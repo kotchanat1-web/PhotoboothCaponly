@@ -9,6 +9,7 @@ import { MockRelay } from '../src/main/drivers/relay'
 import { MemoryLogger } from '../src/main/logger'
 import { BoothMachine } from '../src/main/machine'
 import type { SessionRecord, SessionStore } from '../src/main/session'
+import type { PhotoEdit } from '../src/shared/edit'
 import type { PhotoElement, TemplateDef } from '../src/main/templates'
 
 /** Synthetic templates for machine tests (real template.xml import is covered in templates.test.ts). */
@@ -32,6 +33,7 @@ export const TEMPLATES = [
 
 export function defaultConfig(override: unknown = {}): BoothConfig {
   const base = JSON.parse(readFileSync(join(__dirname, '../config/default.json'), 'utf8')) as BoothConfig
+  base.edit.boothStep = false // its own tests switch it on
   return deepMerge(base, override)
 }
 
@@ -115,6 +117,7 @@ export function setup(override: unknown = {}) {
   const relay = new MockRelay(logger)
   const store = new MemoryStore()
   const composer = {
+    edits: [] as PhotoEdit[],
     calls: [] as { id: string; photos: string[]; out: string }[],
     impl: async (_t: TemplateDef, _p: string[], _o: string) => {}
   }
@@ -127,7 +130,8 @@ export function setup(override: unknown = {}) {
     store,
     logger,
     templates: TEMPLATES,
-    compose: async (t, photos, out) => {
+    compose: async (t, photos, out, edit) => {
+      composer.edits.push(edit)
       composer.calls.push({ id: t.id, photos, out })
       await composer.impl(t, photos, out)
     },

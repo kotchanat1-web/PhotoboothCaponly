@@ -1,0 +1,94 @@
+import { stat } from 'node:fs/promises'
+import { createCanvas, loadImage, type Canvas } from '@napi-rs/canvas'
+import { isEdited, type LookInfo, type PhotoEdit } from '../../shared/edit'
+import { renderTemplate, type Box, type SlotEdit } from '../compose'
+import type { TemplateDef } from '../templates'
+import type { FaceFinder } from './faces'
+import { applyLook, type Look } from './looks'
+import { retouch } from './retouch'
+
+/** Longest side of the copies previews are made from. */
+const SMALL = 700
+const PREVIEWS_KEPT = 80
+
+/** One way of editing for previews and prints, in Event mode and in the booth (DEC-030). */
+export class PhotoEditor {
+  readonly looks: LookInfo[]
+  private small = new Map<string, Promise<Canvas>>()
+
+  constructor(private all: Look[], private finder: FaceFinder) {
+    this.looks = all.map(({ id, name }) => ({ id, name }))
+  }
+
+  /** For composeLargePhotos: edits each photo at print size, after it was cut to its place in the frame. */
+  forPrint(e: PhotoEdit): SlotEdit | undefined {
+    if (!isEdited(e)) return undefined
+    return async (slot, path, whole) => this.apply(slot, e, await this.key(path), path, whole)
+  }
+
+  /** A small edited copy of a photo; `from` may be an existing thumbnail of it. */
+  async preview(path: string, e: PhotoEdit, from = path): Promise<Canvas> {
+    const key = await this.key(path)
+    const id = `${key}|${from}|${e.look}|${e.smooth}|${e.blemish}`
+    const old = this.small.get(id)
+    if (old) return old
+    const made = (async () => {
+      const c = createCanvas(1, 1)
+      const g = c.getContext('2d')
+      const src = isEdited(e) ? await this.preview(path, { look: '', smooth: 0, blemish: false }, from) : await loadImage(from)
+      const s = Math.min(1, SMALL / Math.max(src.width, src.height))
+      c.width = Math.max(1, Math.round(src.width * s))
+      c.height = Math.max(1, Math.round(src.height * s))
+      g.imageSmoothingQuality = 'high'
+      g.drawImage(src, 0, 0, c.width, c.height)
+      if (isEdited(e)) await this.apply(c, e, key, path, { x: 0, y: 0, w: c.width, h: c.height })
+      return c
+    })()
+    this.small.set(id, made)
+    made.catch(() => this.small.delete(id))
+    if (this.small.size > PREVIEWS_KEPT) this.small.delete(this.small.keys().next().value!)
+    return made
+  }
+
+  /** The frame with edited photos, as JPEG: what the customer sees is what gets printed. */
+  async previewFrame(t: TemplateDef, paths: string[], e: PhotoEdit, height: number): Promise<Buffer> {
+    const full = await renderTemplate(t, await Promise.all(paths.map((p) => this.preview(p, e))))
+    return toJpeg(full, height)
+  }
+
+  async previewPhoto(path: string, e: PhotoEdit, height: number): Promise<Buffer> {
+    return toJpeg(await this.preview(path, e), height)
+  }
+
+  private async key(path: string): Promise<string> {
+    // a photo taken again has the same name
+    return `${path}|${(await stat(path)).mtimeMs}`
+  }
+
+  /** `whole` = where the whole photo lies, in pixels of `canvas` (parts of it may be outside) */
+  private async apply(canvas: Canvas, e: PhotoEdit, key: string, path: string, whole: Box): Promise<void> {
+    if (e.smooth > 0 || e.blemish) {
+      const faces = await this.finder.of(key, () => loadImage(path))
+      const here = faces
+        .map((f) => ({ x: whole.x + f.x * whole.w, y: whole.y + f.y * whole.h, w: f.w * whole.w, h: f.h * whole.h }))
+        .filter((f) => f.x + f.w > 0 && f.y + f.h > 0 && f.x < canvas.width && f.y < canvas.height)
+      await retouch(canvas, here, e)
+    }
+    const look = this.all.find((l) => l.id === e.look)
+    if (!look) return
+    const g = canvas.getContext('2d')
+    const img = g.getImageData(0, 0, canvas.width, canvas.height)
+    await applyLook(img, look)
+    g.putImageData(img, 0, 0)
+  }
+}
+
+function toJpeg(src: Canvas, height: number): Promise<Buffer> {
+  const s = Math.min(1, height / src.height)
+  const c = createCanvas(Math.max(1, Math.round(src.width * s)), Math.max(1, Math.round(src.height * s)))
+  const g = c.getContext('2d')
+  g.imageSmoothingQuality = 'high'
+  g.drawImage(src, 0, 0, c.width, c.height)
+  return c.encode('jpeg', 88)
+}
+

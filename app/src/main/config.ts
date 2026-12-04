@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
+import type { PhotoEdit } from '../shared/edit'
 import type { BoothMode } from '../shared/types'
 
 export interface BoothConfig {
@@ -18,6 +19,7 @@ export interface BoothConfig {
     instruction: number
     shooting: number
     review: number
+    selectFilter: number
     compose: number
     print: number
     showQr: number
@@ -67,6 +69,12 @@ export interface BoothConfig {
     /** which channel the booth uses for what */
     channels: { cabinetLight: number; sessionActive: number; paid: number; cameraPower: number }
   }
+  /**
+   * DEC-030, colour looks and retouching. looks = ids offered (Event: until staff choose others on the setup page),
+   * smooth / blemish = how every photo starts. looksDir = folder with .cube files, "" = "filters" in the data folder.
+   * boothStep = customers of a booth choose; false = the starting values are used without asking.
+   */
+  edit: { looks: string[]; smooth: PhotoEdit['smooth']; blemish: boolean; boothStep: boolean; looksDir: string }
   /** MODE-3 details pending User — prints per session in event mode (M1-2 Q2) */
   event: { printCopies: number }
   /** mode "studio" (DEC-020): camera software saves JPEGs into inputDir; eventId = folder name of this event's data */
@@ -156,6 +164,9 @@ export function validateConfig(c: BoothConfig): string[] {
     if (!(s.pollSec > 0)) errors.push('payment.server.pollSec must be > 0')
     if (!(s.lateWatchSec >= 0)) errors.push('payment.server.lateWatchSec must be >= 0')
   }
+
+  if (!Array.isArray(c.edit.looks) || c.edit.looks.some((l) => typeof l !== 'string')) errors.push('edit.looks must be a list of filter ids')
+  if (![0, 1, 2, 3].includes(c.edit.smooth)) errors.push('edit.smooth must be 0, 1, 2 or 3')
 
   const relay = c.relay
   if (!['mock', 'none', 'serial', 'http'].includes(relay.driver)) errors.push('relay.driver must be "mock", "none", "serial" or "http"')

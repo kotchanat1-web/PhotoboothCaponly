@@ -98,27 +98,31 @@ export function freeImages(): void {
   collect()
 }
 
+/** Changes one photo at print size; `whole` = where the whole photo lies in pixels of `slot` (its edges may be cut off). */
+export type SlotEdit = (slot: Canvas, path: string, whole: Box) => Promise<void>
+
 /**
  * Like composeToFile, for DSLR files: photos are opened one at a time and reduced to their slot size first.
  * Six 24 MP photos open together need ~600 MB; a long print queue made the program grow to 2.8 GB (CHG-012).
  */
-export async function composeLargePhotos(t: TemplateDef, photoPaths: string[], outPath: string): Promise<void> {
+export async function composeLargePhotos(t: TemplateDef, photoPaths: string[], outPath: string, edit?: SlotEdit): Promise<void> {
   const photos: Canvas[] = []
   for (const [i, slot] of t.photos.entries()) {
-    photos.push(await openAtSlotSize(photoPaths[i]!, slot))
+    photos.push(await openAtSlotSize(photoPaths[i]!, slot, edit))
     freeImages()
   }
   const canvas = await renderTemplate(t, photos)
   await writeFile(outPath, await canvas.encode('jpeg', 95))
 }
 
-async function openAtSlotSize(path: string, slot: { w: number; h: number }): Promise<Canvas> {
+async function openAtSlotSize(path: string, slot: { w: number; h: number }, edit?: SlotEdit): Promise<Canvas> {
   const img = await loadImage(path)
   const c = createCanvas(Math.ceil(slot.w), Math.ceil(slot.h))
   const ctx = c.getContext('2d')
   ctx.imageSmoothingQuality = 'high'
   const r = coverRect(img.width, img.height, c.width, c.height)
   ctx.drawImage(img, r.x, r.y, r.w, r.h)
+  await edit?.(c, path, r)
   return c
 }
 

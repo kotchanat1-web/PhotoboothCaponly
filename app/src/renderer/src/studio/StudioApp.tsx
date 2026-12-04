@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { SMOOTH_NAMES, type PhotoEdit } from '../../../shared/edit'
 import {
   EXPOSURE,
   formatQueue,
@@ -381,6 +382,41 @@ function Power() {
   )
 }
 
+/** Which looks the iPad offers and how every group starts (DEC-030). */
+function EventEditing({ s }: { s: StudioState }) {
+  if (!s.looks.length) return null
+  const e = s.edit
+  const set = (change: Partial<StudioState['edit']>) => void run({ type: 'setEdit', edit: { ...e, ...change } })
+  return (
+    <>
+      <h2>แต่งรูป</h2>
+      <p>ฟิลเตอร์ที่ให้เลือกบน iPad ทุกคิวเริ่มจากภาพเดิม</p>
+      <div className="st-looks">
+        {s.looks.map((l) => {
+          const on = e.looks.includes(l.id)
+          return (
+            <button key={l.id} className={on ? 'on' : ''} aria-pressed={on} onClick={() => set({ looks: on ? e.looks.filter((x) => x !== l.id) : [...e.looks, l.id] })}>
+              {l.name}
+            </button>
+          )
+        })}
+      </div>
+      <p>ค่าเริ่มต้นของทุกคิว เปลี่ยนทีละคิวได้บน iPad</p>
+      <div className="st-looks">
+        <span>หน้าเนียน</span>
+        {SMOOTH_NAMES.map((name, i) => (
+          <button key={name} className={i === e.smooth ? 'on' : ''} aria-pressed={i === e.smooth} onClick={() => set({ smooth: i as PhotoEdit['smooth'] })}>
+            {name}
+          </button>
+        ))}
+        <button className={e.blemish ? 'on' : ''} aria-pressed={e.blemish} onClick={() => set({ blemish: !e.blemish })}>
+          ลบสิว
+        </button>
+      </div>
+    </>
+  )
+}
+
 function Setup({ s, share }: { s: StudioState; share: ShareInfo | null }) {
   const [remote, setRemote] = useState<RemoteInfo | null>(null)
   const load = useCallback(() => void window.booth.studio.remote().then(setRemote), [])
@@ -424,7 +460,8 @@ function Setup({ s, share }: { s: StudioState; share: ShareInfo | null }) {
         <Power />
       </section>
       <section>
-        <h2>กรอบของงานนี้</h2>
+        <EventEditing s={s} />
+        <h2 className="st-gap">กรอบของงานนี้</h2>
         <p>{s.frames.length ? `เลือกไว้ ${s.frames.length} แบบ iPad จะแสดงตามลำดับที่เลือก` : 'ยังไม่ได้เลือก iPad จะแสดงทุกแบบ แนะนำ 3–5 แบบ'}</p>
         {shots.size > 1 && <p className="st-pick">กรอบที่เลือกใช้จำนวนรูปไม่เท่ากัน แขกจะเห็นรูปไม่ครบหรือซ้ำในบางกรอบ</p>}
         <div className="st-framelist">

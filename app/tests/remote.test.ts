@@ -15,7 +15,7 @@ afterEach(() => {
 
 const STATE = {
   eventId: 'e1', eventName: 'งาน', inputDir: 'D:/secret-folder', queueMax: 999, maxCopies: 5, templates: [], currentQueue: 2, lastQueue: 2,
-  frames: [], photos: [{ id: 'P00001', addedAt: '', name: 'IMG_1.JPG', queue: 1 }], jobs: [],
+  looks: [], edit: { looks: [], smooth: 0, blemish: false }, frames: [], photos: [{ id: 'P00001', addedAt: '', name: 'IMG_1.JPG', queue: 1 }], jobs: [],
   ingest: { ok: true, error: null, lastPhotoAt: null, rejected: [], rawSeen: false },
   printer: { id: 'mock', ready: true, error: null, paused: false }, disk: { freeGb: 1, low: false }
 } satisfies StudioState

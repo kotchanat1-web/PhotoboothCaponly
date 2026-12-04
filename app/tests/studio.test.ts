@@ -436,3 +436,32 @@ describe('queues opened by the photographer', () => {
     expect(studio.state.frames).toEqual(['two', 'one'])
   })
 })
+
+describe('editing (DEC-030)', () => {
+  it('offers the looks staff chose, refuses others, keeps the choice with the job and after a restart', async () => {
+    const { PhotoEditor } = await import('../src/main/edit/editor')
+    const { FaceFinder } = await import('../src/main/edit/faces')
+    const { loadLooks } = await import('../src/main/edit/looks')
+    const editor = new PhotoEditor(loadLooks('none').looks, new FaceFinder('none', new MemoryLogger()))
+    const over = { editor, editDefaults: { looks: ['warm', 'gone'], smooth: 1 as const, blemish: true } }
+    const ctx = await withPhotos(1, over)
+    expect(ctx.studio.state.edit).toEqual({ looks: ['warm'], smooth: 1, blemish: true })
+    await ctx.studio.command({ type: 'setEdit', edit: { looks: ['gray', 'nonsense'], smooth: 2, blemish: false } })
+    expect(ctx.studio.state.edit).toEqual({ looks: ['gray'], smooth: 2, blemish: false })
+    const preview = async (look: string) => {
+      const r = await ctx.studio.command({ type: 'preview', templateId: 'one', photoIds: ['P00001'], edit: { look, smooth: 2, blemish: true } })
+      return r.ok ? r.image! : r.error
+    }
+    expect(await preview('nonsense')).not.toContain('data:')
+    expect(await preview('gray')).not.toBe(await preview(''))
+    expect((await ctx.studio.command({ type: 'submit', draftId: 'x1', queue: '1', templateId: 'one', photoIds: ['P00001'], copies: 1, edit: { look: 'nonsense', smooth: 0, blemish: false } })).ok).toBe(false)
+    await ctx.studio.command({ type: 'submit', draftId: 'x2', queue: '1', templateId: 'one', photoIds: ['P00001'], copies: 1, edit: { look: 'gray', smooth: 0, blemish: false } })
+    await vi.waitFor(() => expect(ctx.studio.state.jobs[0]!.status).toBe('printed'))
+    const c = createCanvas(120, 180)
+    c.getContext('2d').drawImage(await loadImage(ctx.printer.jobs[0]!.file), 0, 0)
+    const [r, g] = c.getContext('2d').getImageData(50, 50, 1, 1).data
+    expect(Math.abs(r! - g!)).toBeLessThan(4) // the photo was red
+    ctx.studio.stop()
+    expect(open(ctx, over).studio.state).toMatchObject({ edit: { looks: ['gray'] }, jobs: [{ edit: { look: 'gray' } }] })
+  })
+})

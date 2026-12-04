@@ -12,7 +12,8 @@
     "test": "vitest run",
     "build:camera": "node scripts/build-camera.mjs",
     "build:print": "node scripts/build-print.mjs",
-    "dist:win": "node scripts/build-camera.mjs && node scripts/build-print.mjs && electron-vite build && electron-builder --win"
+    "build:face": "node scripts/build-face.mjs",
+    "dist:win": "node scripts/build-camera.mjs && node scripts/build-print.mjs && node scripts/build-face.mjs && electron-vite build && electron-builder --win"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.1.1",
@@ -59,6 +60,10 @@
       {
         "from": "vendor/print",
         "to": "print"
+      },
+      {
+        "from": "vendor/face",
+        "to": "face"
       }
     ],
     "win": {
