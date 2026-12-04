@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { RpcMethod, Snapshot, UiEvent } from '../shared/types'
+import type { StudioCommand, StudioResult, StudioState } from '../shared/studio'
+import type { BoothMode, RpcMethod, Snapshot, UiEvent } from '../shared/types'
 
 type RpcHandler = () => Promise<unknown>
 const handlers = new Map<RpcMethod, RpcHandler>()
@@ -15,6 +16,16 @@ ipcRenderer.on('rpc:req', async (_e, msg: { id: string; method: RpcMethod }) => 
 })
 
 const api = {
+  getMode: (): Promise<BoothMode> => ipcRenderer.invoke('app:mode'),
+  studio: {
+    getState: (): Promise<StudioState> => ipcRenderer.invoke('studio:get-state'),
+    onState: (cb: (s: StudioState) => void): (() => void) => {
+      const fn = (_e: unknown, s: StudioState) => cb(s)
+      ipcRenderer.on('studio:state', fn)
+      return () => ipcRenderer.removeListener('studio:state', fn)
+    },
+    command: (cmd: StudioCommand): Promise<StudioResult> => ipcRenderer.invoke('studio:command', cmd)
+  },
   getSnapshot: (): Promise<Snapshot> => ipcRenderer.invoke('booth:get-snapshot'),
   onSnapshot: (cb: (s: Snapshot) => void): (() => void) => {
     const fn = (_e: unknown, s: Snapshot) => cb(s)

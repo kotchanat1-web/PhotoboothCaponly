@@ -55,6 +55,16 @@ export interface BoothConfig {
   }
   /** MODE-3 details pending User — prints per session in event mode (M1-2 Q2) */
   event: { printCopies: number }
+  /** mode "studio" (DEC-020): camera software saves JPEGs into inputDir; eventId = folder name of this event's data */
+  studio: {
+    eventId: string
+    eventName: string
+    inputDir: string
+    /** highest queue number on the guests' cards */
+    queueMax: number
+    maxCopies: number
+    pollMs: number
+  }
   paths: { sessionsDir: string; logsDir: string; templatesDir: string }
   logRetentionDays: number
 }
@@ -78,7 +88,15 @@ export function deepMerge<T>(base: T, override: unknown): T {
 /** Returns a list of problems; empty list = valid. */
 export function validateConfig(c: BoothConfig): string[] {
   const errors: string[] = []
-  if (c.mode !== 'kiosk' && c.mode !== 'event') errors.push(`mode must be "kiosk" or "event" (got "${String(c.mode)}")`)
+  if (!['kiosk', 'event', 'studio'].includes(c.mode)) errors.push(`mode must be "kiosk", "event" or "studio" (got "${String(c.mode)}")`)
+  if (c.mode === 'studio') {
+    const s = c.studio
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(s.eventId)) errors.push('studio.eventId may only contain A-Z a-z 0-9 _ -')
+    if (!s.inputDir) errors.push('studio.inputDir must be the folder where the camera software saves photos')
+    if (!Number.isInteger(s.queueMax) || s.queueMax < 1 || s.queueMax > 999999) errors.push('studio.queueMax must be an integer 1-999999')
+    if (!Number.isInteger(s.maxCopies) || s.maxCopies < 1) errors.push('studio.maxCopies must be an integer >= 1')
+    if (!(s.pollMs >= 200)) errors.push('studio.pollMs must be >= 200')
+  }
 
   const qtys = Object.keys(c.prices)
   if (qtys.length === 0) errors.push('prices must have at least one entry')

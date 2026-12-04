@@ -1,7 +1,8 @@
 // Shared types between main (core) and renderer (UI).
 // State names follow PRD v1.2 section 5 (state machine).
 
-export type BoothMode = 'kiosk' | 'event'
+/** studio = photographer + staff screen (DEC-020, shared/studio.ts); it does not use the booth state machine */
+export type BoothMode = 'kiosk' | 'event' | 'studio'
 
 export type StateName =
   | 'Idle'

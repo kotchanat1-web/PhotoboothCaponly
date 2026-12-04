@@ -1,5 +1,7 @@
 import { writeFile } from 'node:fs/promises'
-import { createCanvas, loadImage, type Image, type SKRSContext2D } from '@napi-rs/canvas'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
+import { createCanvas, loadImage, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas'
 import type { TemplateDef } from './templates'
 
 // IMG-3: compose captured photos into the template at full print resolution (600 dpi).
@@ -28,7 +30,7 @@ export function containRect(srcW: number, srcH: number, boxW: number, boxH: numb
   return { x: (boxW - w) / 2, y: (boxH - h) / 2, w, h }
 }
 
-export type PhotoSource = Image | { fill: string }
+export type PhotoSource = Image | Canvas | { fill: string }
 
 function drawInBox(
   ctx: SKRSContext2D,
@@ -81,6 +83,43 @@ export async function renderTemplate(t: TemplateDef, photos: PhotoSource[]) {
     }
   }
   return canvas
+}
+
+/**
+ * A decoded 24 MP photo holds ~96 MB outside the JS heap, where V8 does not notice it, so unused ones pile up.
+ * Ask for a collection explicitly after each large image.
+ */
+let collect: (() => void) | null = null
+export function freeImages(): void {
+  if (!collect) {
+    setFlagsFromString('--expose-gc')
+    collect = runInNewContext('gc') as () => void
+  }
+  collect()
+}
+
+/**
+ * Like composeToFile, for DSLR files: photos are opened one at a time and reduced to their slot size first.
+ * Six 24 MP photos open together need ~600 MB; a long print queue made the program grow to 2.8 GB (CHG-012).
+ */
+export async function composeLargePhotos(t: TemplateDef, photoPaths: string[], outPath: string): Promise<void> {
+  const photos: Canvas[] = []
+  for (const [i, slot] of t.photos.entries()) {
+    photos.push(await openAtSlotSize(photoPaths[i]!, slot))
+    freeImages()
+  }
+  const canvas = await renderTemplate(t, photos)
+  await writeFile(outPath, await canvas.encode('jpeg', 95))
+}
+
+async function openAtSlotSize(path: string, slot: { w: number; h: number }): Promise<Canvas> {
+  const img = await loadImage(path)
+  const c = createCanvas(Math.ceil(slot.w), Math.ceil(slot.h))
+  const ctx = c.getContext('2d')
+  ctx.imageSmoothingQuality = 'high'
+  const r = coverRect(img.width, img.height, c.width, c.height)
+  ctx.drawImage(img, r.x, r.y, r.w, r.h)
+  return c
 }
 
 /** Compose captured JPEG files into the template and write a JPEG to `outPath`. */

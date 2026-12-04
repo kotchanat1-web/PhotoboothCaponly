@@ -43,6 +43,14 @@
     "channels": { "cabinetLight": 1, "sessionActive": 2, "paid": 3, "cameraPower": 4 }
   },
   "event": { "printCopies": 1 },
+  "studio": {
+    "eventId": "event1",
+    "eventName": "Event",
+    "inputDir": "",
+    "queueMax": 999,
+    "maxCopies": 10,
+    "pollMs": 1000
+  },
   "paths": { "sessionsDir": "", "logsDir": "", "templatesDir": "" },
   "logRetentionDays": 30
 }

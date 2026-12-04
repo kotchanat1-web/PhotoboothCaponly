@@ -2,6 +2,21 @@
 
 > รายการใหม่อยู่บนสุด (RULES หัวข้อ 11)
 
+### CHG-012 | 2026-12-04 | โหมด studio รอบ 1: ดึงรูปจากโฟลเดอร์กล้อง, หน้าจอทีมงาน, คิวพิมพ์
+- คำขอ: "อยากทำ Program Photobooth Event ก่อน …" → เลขคิวแทนแกลเลอรีรวม → "ไม่ต้องมีรหัส แล้วจะมีตรงไหน Error ได้มั้ย ถ้าคนในงานเยอะ"
+- อ้างอิง: DEC-020, DEC-021
+- ไฟล์ที่สร้างใหม่: `app/src/shared/studio.ts`, `app/src/main/studio/ingest.ts`, `app/src/main/studio/studio.ts`, `app/src/renderer/src/studio/StudioApp.tsx`, `studio.css`, `app/tests/studio.test.ts`, `docs/STUDIO-SETUP.md`
+- ไฟล์ที่แก้: `app/src/main/index.ts` (เลือกโหมด, `booth://studio/`, เปิดโปรแกรมซ้อนไม่ได้), `app/src/main/compose.ts` (`composeLargePhotos`, `freeImages` — `composeToFile` เดิมไม่เปลี่ยน), `app/src/main/config.ts` + `default.json` (`studio`), `app/src/shared/types.ts`, `app/src/preload/index.ts`, `app/src/renderer/src/main.tsx`
+- ผลกระทบ: ทุกโหมดเปิดโปรแกรมได้ทีละ 1 หน้าต่าง; kiosk/event ทำงานเหมือนเดิม
+- ทดสอบ:
+  - `vitest` 151/151 ✅ (+23): ไฟล์เขียนไม่เสร็จ, ไฟล์เสีย, ชื่อซ้ำ, โฟลเดอร์ย่อยตามวันที่, โฟลเดอร์กล้องหาย, ดิสก์เขียนไม่ได้, กดพิมพ์ 2 ครั้ง, กระดาษหมด, พิมพ์พลาด 1 งาน, ปิดกลางคิว, state.json เสีย, ประกอบรูปแบบใหม่ได้ภาพเท่าแบบเดิม; `tsc` ✅
+  - แอปจริง + รูป 24 MP: 200 รูปเข้าพร้อมกัน → เข้าครบใน ~47 วินาที (รูปแรก ~2 วินาที); 60 งาน × 6 รูป → ครบใน ~100 วินาที (~1.6 วินาที/งาน); หน้าจอตอบสนองช้าสุด 66 ms
+  - หน่วยความจำ: ครั้งแรกพุ่ง 2.8 GB → แก้แล้วแกว่ง 0.8–1.8 GB และไม่โตขึ้นตลอด 160 งาน
+  - ปิดโปรแกรมแบบบังคับตอนเหลือ 13 งาน → เปิดใหม่พิมพ์ครบ 181 งาน ไม่ซ้ำ
+  - EXIF: รูปแนวตั้งจากกล้องหมุนถูก
+  - ⏳ ยังไม่ได้ทดสอบ: DSLR จริงผ่าน digiCamControl/EOS Utility, DNP DS-RX1 (ยังเป็นปริ้นเตอร์จำลอง)
+- อนุมัติโดย: User
+
 ### CHG-011 | 2026-11-21 | Deploy server ระบบจ่ายเงินขึ้น Cloudflare (ยังไม่มี Omise key)
 - คำขอ: "ทำให้เลยได้มั้ย" → User สมัคร Cloudflare + กด Allow ให้ `wrangler login` → "Deploy เลย"
 - อ้างอิง: DEC-018, CHG-010

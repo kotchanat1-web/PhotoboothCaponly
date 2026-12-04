@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, net, protocol, session, systemPreferences } from 'electron'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import type { StudioCommand, StudioState } from '../shared/studio'
 import type { Snapshot, UiEvent } from '../shared/types'
 import { loadConfig } from './config'
 import type { CameraDriver, CameraStatus } from './drivers/camera'
@@ -15,6 +16,7 @@ import { composeToFile } from './compose'
 import { BoothMachine } from './machine'
 import { RendererRpc } from './rpc'
 import { FileSessionStore } from './session'
+import { Studio } from './studio/studio'
 import { loadTemplates } from './templates'
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'booth', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
@@ -81,14 +83,33 @@ function createMachine(): BoothMachine {
   })
 }
 
+function createStudio(): Studio {
+  return new Studio({
+    config: config.studio,
+    eventDir: join(dataDir, 'events', config.studio.eventId),
+    templates: loaded.templates,
+    printer: new MockPrinter(join(dataDir, 'mock-printer')),
+    logger,
+    previewUrl: (id) => `booth://template/${encodeURIComponent(id)}/preview.png`
+  })
+}
+
 async function main(): Promise<void> {
+  // two copies of the program would both write this event's state and print the same queue
+  if (!app.requestSingleInstanceLock()) {
+    logger.log('warn', 'app.already_running')
+    app.quit()
+    return
+  }
   await app.whenReady()
   logger.log('info', 'app.start', { version: app.getVersion(), mode: config.mode, camera: config.camera.driver })
 
   // booth://capture/<sessionId>/<NN.jpg>        → <sessions>/<sessionId>/captures/NN.jpg
   // booth://print/<sessionId>/<file.jpg>         → <sessions>/<sessionId>/<file.jpg>
   // booth://template/<templateId>/preview.png    → preview of a LOADED template (looked up, never a raw path)
+  // booth://studio/thumb|photo|job|jobthumb/<id>.jpg → studio mode files, looked up by id (DEC-020)
   // booth://liveview/frame.jpg                   → current digiCamControl live view frame (digicam driver only)
+  const studio = config.mode === 'studio' ? createStudio() : null
   protocol.handle('booth', (req) => {
     const u = new URL(req.url)
     const notFound = () => new Response('not found', { status: 404 })
@@ -96,6 +117,10 @@ async function main(): Promise<void> {
     if (u.host === 'liveview') {
       if (!digicam || parts[0] !== 'frame.jpg') return notFound()
       return net.fetch(digicam.liveViewUrl, { signal: AbortSignal.timeout(3000) }).catch(() => notFound())
+    }
+    if (u.host === 'studio') {
+      const p = studio?.filePath(parts[0] ?? '', (parts[1] ?? '').replace(/\.jpg$/, ''))
+      return p ? net.fetch(pathToFileURL(p).toString()) : notFound()
     }
     if (u.host === 'template') {
       const t = templatesById.get(parts[0] ?? '')
@@ -133,6 +158,24 @@ async function main(): Promise<void> {
   win.webContents.on('context-menu', (e) => e.preventDefault()) // UI-1: no right-click
   rpc.attach(win.webContents)
 
+  ipcMain.handle('app:mode', () => config.mode)
+  const load = async () => {
+    if (process.env['ELECTRON_RENDERER_URL']) await win.loadURL(process.env['ELECTRON_RENDERER_URL'])
+    else await win.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+
+  if (studio) {
+    studio.subscribe((s: StudioState) => {
+      if (!win.isDestroyed()) win.webContents.send('studio:state', s)
+    })
+    ipcMain.handle('studio:get-state', () => studio.state)
+    ipcMain.handle('studio:command', (_e, cmd: StudioCommand) => studio.command(cmd))
+    app.on('before-quit', () => studio.stop())
+    await load()
+    studio.start()
+    return
+  }
+
   const machine = createMachine()
   const push = (s: Snapshot) => {
     if (!win.isDestroyed()) win.webContents.send('booth:snapshot', s)
@@ -141,9 +184,7 @@ async function main(): Promise<void> {
   ipcMain.handle('booth:get-snapshot', () => machine.snapshot)
   ipcMain.on('booth:event', (_e, ev: UiEvent) => machine.dispatch(ev))
 
-  if (process.env['ELECTRON_RENDERER_URL']) await win.loadURL(process.env['ELECTRON_RENDERER_URL'])
-  else await win.loadFile(join(__dirname, '../renderer/index.html'))
-
+  await load()
   await machine.start()
 }
 
