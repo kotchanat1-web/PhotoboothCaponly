@@ -1,5 +1,7 @@
+import { createServer } from 'node:net'
+import type { AddressInfo } from 'node:net'
 import { describe, expect, it } from 'vitest'
-import { DigicamCamera } from '../src/main/drivers/camera/digicam'
+import { dccFetch, DigicamCamera } from '../src/main/drivers/camera/digicam'
 import { DigicamProgram } from '../src/main/drivers/camera/digicamProgram'
 import { MemoryLogger } from '../src/main/logger'
 
@@ -68,5 +70,29 @@ describe('an unattended booth looks after digiCamControl (DEC-026)', () => {
     const t = w.now
     expect((await cam.recover()).ready).toBe(false)
     expect(w.now - t).toBeLessThan(50_000)
+  })
+})
+
+describe('digiCamControl answers as it really sends them (ISS-009)', () => {
+  async function serve(chunks: string[]) {
+    const srv = createServer((s) => {
+      s.on('error', () => undefined)
+      s.once('data', () => chunks.forEach((c, i) => setTimeout(() => s.write(c), i * 20))) // connection stays open
+    })
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+    return { url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/?slc=get`, close: () => srv.close() }
+  }
+
+  it('Content-Length twice, body in pieces', async () => {
+    const s = await serve(['HTTP/1.1 200 Okey dokie\r\nContent-Length: 5\r\nConnection: Keep-Alive\r\nContent-Length: 5\r\n\r\n1/', '125'])
+    const r = await dccFetch(s.url)
+    expect([r.status, await r.text()]).toEqual([200, '1/125'])
+    s.close()
+  })
+
+  it('silence ends with the timeout of the caller', async () => {
+    const s = await serve([])
+    await expect(dccFetch(s.url, { signal: AbortSignal.timeout(100) })).rejects.toThrow('does not answer')
+    s.close()
   })
 })

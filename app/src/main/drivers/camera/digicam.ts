@@ -1,4 +1,5 @@
 import { readdir, rename, stat } from 'node:fs/promises'
+import { connect } from 'node:net'
 import { basename, dirname, extname, join } from 'node:path'
 import type { Logger } from '../../logger'
 import { START_MS, type DigicamProgram } from './digicamProgram'
@@ -65,7 +66,7 @@ export class DigicamCamera implements CameraDriver {
   private problem_: string | null = 'ยังไม่ได้ตรวจกล้อง'
 
   constructor(readonly opts: DigicamOptions) {
-    this.fetch = opts.fetch ?? fetch
+    this.fetch = opts.fetch ?? dccFetch
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
     this.now = opts.now ?? Date.now
   }
@@ -224,6 +225,42 @@ export class DigicamCamera implements CameraDriver {
     return this.opts.baseUrl.replace(/\/+$/, '')
   }
 }
+
+/**
+ * digiCamControl 2.1.7 answers every command with the Content-Length header twice, which fetch and node:http
+ * refuse as a broken answer (seen with the real program, ISS-009). So: one GET, read by hand.
+ */
+export const dccFetch = ((input: string, init?: { signal?: AbortSignal }) =>
+  new Promise<Response>((ok, fail) => {
+    const u = new URL(input)
+    let got = Buffer.alloc(0)
+    const s = connect(Number(u.port || 80), u.hostname)
+    const end = (e: unknown) => {
+      init?.signal?.removeEventListener('abort', onAbort)
+      s.destroy()
+      fail(e instanceof Error ? e : new Error(String(e)))
+    }
+    const onAbort = () => end(new Error('digiCamControl does not answer'))
+    if (init?.signal?.aborted) return onAbort()
+    init?.signal?.addEventListener('abort', onAbort)
+    s.on('connect', () => s.write(`GET ${u.pathname}${u.search} HTTP/1.1\r\nHost: ${u.host}\r\nConnection: close\r\n\r\n`))
+    s.on('data', (d) => {
+      got = Buffer.concat([got, Buffer.from(d)])
+      const head = got.indexOf('\r\n\r\n')
+      if (head < 0) return
+      const text = got.toString('latin1', 0, head)
+      const status = Number(/^HTTP\/1\.\d (\d{3})/.exec(text)?.[1])
+      const length = Number(/^content-length: *(\d+)/im.exec(text)?.[1])
+      if (!(status >= 200 && status <= 599) || Number.isNaN(length)) return end('unexpected answer from digiCamControl')
+      // it keeps the connection open, so the length says when the answer is complete
+      if (got.length < head + 4 + length) return
+      init?.signal?.removeEventListener('abort', onAbort)
+      s.destroy()
+      ok(new Response(status === 204 || status === 304 ? null : new Uint8Array(got.subarray(head + 4, head + 4 + length)), { status }))
+    })
+    s.on('error', end)
+    s.on('close', () => end('digiCamControl closed the connection'))
+  })) as unknown as typeof fetch
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)

@@ -27,7 +27,7 @@ git clone https://github.com/kotchanat1-web/PhotoboothCaponly.git
 cd PhotoboothCaponly\app
 npm install
 node node_modules/electron/install.js   # ISS-002
-npm test                                # 206/206 (CHG-019)
+npm test                                # 208/208 (CHG-020)
 npm run dev
 ```
 - ต้องติดตั้ง Node.js LTS (x64) และ Git for Windows ก่อน (เครื่องนี้: Node v22.23.2, npm 12.0.2)
@@ -49,6 +49,7 @@ npm run dev         # เปิดแอป
 - ปริ้นเตอร์จำลองคัดลอกไฟล์ตามจำนวนใบไปที่ `.../photobooth/mock-printer/`
 
 ## ทำเสร็จรอบล่าสุด
+- CHG-020: ลองโหมดตู้กับ digiCamControl จริง (ไม่มีกล้อง) ผ่าน หลังแก้ ISS-009
 - CHG-019: ตู้เปิด/รีสตาร์ต digiCamControl เอง, ตรวจกล้องก่อน QR, กู้กล้องกลางรอบ, รายงาน server ทุกนาที
 - CHG-018: ตัวติดตั้งไฟล์เดียว รวม digiCamControl และกรอบ; ปิด ISS-005, ISS-006
 - CHG-017: คุม digiCamControl จาก Photobooth, รูปเข้าคิวตามเวลากดชัตเตอร์, ลบรูปได้
@@ -78,7 +79,8 @@ npm run dev         # เปิดแอป
 6. QR จ่ายเงิน / QR ดาวน์โหลด เป็นกล่องจำลอง — QR จริงต้องเพิ่ม library สร้าง QR (เสนอใน M2/M3)
 
 ## งานค้าง (เรียงตามความสำคัญ)
-- **CHG-019**: ลองกับ digiCamControl จริง (ปิด Photobooth ก่อน → เปิดโหมด kiosk driver `digicam` → log `camera.watch`), deploy server (migration 0002 ก่อน), User ตั้ง LINE
+- **CHG-019**: deploy server (migration 0002 ก่อน), User ตั้ง LINE
+- **ISS-010**: ปิดพอร์ต 5513 จาก LAN ก่อนวางตู้จริง
 - หน้าเว็บดูสถานะทุกตู้ (ADM dashboard, M4) — ข้อมูลอยู่ใน D1 `booth_status` แล้ว
 - **ต่อกล้องจริง (Canon/Nikon)**: ดู log `camera.state` ready, `camera.setting_fixed`, แล้วกดชัตเตอร์ที่ตัวกล้อง → `studio.photo_added`; ถ่ายรัว 5 รูปแล้วกดคิวถัดไปทันที → ต้องอยู่คิวเดิมครบ
 - **ลองกับ iPad จริง**: ต่อ Wi-Fi วงเดียวกับคอม เปิดที่อยู่ในหน้าตั้งค่า (ถ้าเปิดไม่ได้ ตรวจ Windows Firewall ของ Photobooth/Electron พอร์ต 8088)
