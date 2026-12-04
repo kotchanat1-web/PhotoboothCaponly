@@ -15,6 +15,10 @@ interface Persisted {
   nextPhoto: number
   nextJob: number
   paused: boolean
+  lastQueue: number
+  /** which queue was open from which moment (epoch ms) */
+  turns: { queue: number; at: number }[]
+  frames: string[]
   /** camera folders whose existing files were already noted as "before this event" */
   baselines: string[]
   /** keys of files that must not be imported (again): old files, imported files, unreadable files */
@@ -35,6 +39,7 @@ export interface StudioDeps {
   /** ms between attempts while the printer is not ready */
   printerRetryMs?: number
   freeBytes?: (dir: string) => Promise<number>
+  now?: () => number
 }
 
 const THUMB = 600
@@ -66,13 +71,15 @@ export class Studio {
   private stopped = false
   private writeError = false
   private readonly compose: NonNullable<StudioDeps['compose']>
+  private readonly now: () => number
 
   constructor(private d: StudioDeps) {
     this.compose = d.compose ?? composeLargePhotos
+    this.now = d.now ?? Date.now
     for (const sub of ['photos', 'thumbs', 'prints']) mkdirSync(join(d.eventDir, sub), { recursive: true })
     this.s = this.load()
     this.known = new Set(this.s.known)
-    this.scanner = new FolderScanner(d.config.inputDir)
+    this.scanner = new FolderScanner(d.config.inputDir, this.now)
     this.ingest.lastPhotoAt = this.s.photos.at(-1)?.addedAt ?? null
     // the program closed while a job was at the printer: we cannot know whether paper came out → staff checks, no auto reprint
     for (const j of this.s.jobs) {
@@ -123,6 +130,9 @@ export class Studio {
       templates: this.d.templates
         .filter((t) => t.visible)
         .map((t) => ({ id: t.id, name: t.name, size: t.size, shots: t.photos.length, previewUrl: t.previewPath ? this.d.previewUrl(t.id) : null })),
+      currentQueue: this.s.turns.at(-1)?.queue ?? null,
+      lastQueue: this.s.lastQueue,
+      frames: this.s.frames,
       photos: this.s.photos,
       jobs: this.s.jobs,
       ingest: this.ingest,
@@ -145,6 +155,34 @@ export class Studio {
       switch (cmd.type) {
         case 'submit':
           return this.submit(cmd)
+        case 'nextQueue': {
+          if (cmd.from !== (this.s.turns.at(-1)?.queue ?? null)) return { ok: true } // already advanced by another tap
+          if (this.s.lastQueue >= this.d.config.queueMax) return { ok: false, error: `เลขคิวเต็มที่ ${this.d.config.queueMax}` }
+          this.s.lastQueue++
+          this.s.turns.push({ queue: this.s.lastQueue, at: this.now() })
+          this.changed('studio.queue_opened', { queue: this.s.lastQueue })
+          return { ok: true }
+        }
+        case 'openQueue':
+          if (!this.issued(cmd.queue)) return { ok: false, error: 'ยังไม่มีคิวนี้' }
+          this.s.turns.push({ queue: cmd.queue, at: this.now() })
+          this.changed('studio.queue_opened', { queue: cmd.queue, again: true })
+          return { ok: true }
+        case 'movePhotos': {
+          if (!this.issued(cmd.queue)) return { ok: false, error: 'ยังไม่มีคิวนี้' }
+          const moved = this.s.photos.filter((p) => cmd.photoIds.includes(p.id))
+          for (const p of moved) p.queue = cmd.queue
+          // a print made only of these photos belongs to the same guests → it follows them
+          for (const j of this.s.jobs) if (j.photoIds.every((id) => this.photo(id)?.queue === cmd.queue)) j.queue = cmd.queue
+          this.changed('studio.photos_moved', { photos: moved.map((p) => p.id), queue: cmd.queue })
+          return { ok: true }
+        }
+        case 'setFrames': {
+          const frames = cmd.frames.filter((id) => this.template(id)?.visible)
+          this.s.frames = [...new Set(frames)]
+          this.changed('studio.frames', { frames: this.s.frames })
+          return { ok: true }
+        }
         case 'preview':
           return { ok: true, image: await this.preview(cmd.templateId, cmd.photoIds) }
         case 'reprint':
@@ -158,7 +196,7 @@ export class Studio {
         }
         case 'setQueue': {
           const j = this.job(cmd.jobId)
-          const q = parseQueue(cmd.queue, this.d.config.queueMax)
+          const q = this.parseIssued(cmd.queue)
           if (!j) return { ok: false, error: 'ไม่พบงานนี้' }
           if (q === null) return { ok: false, error: this.queueError() }
           const from = j.queue
@@ -256,9 +294,11 @@ export class Studio {
     this.remember(f.key)
     this.s.nextPhoto++
     const addedAt = new Date().toISOString()
-    this.s.photos.push({ id, addedAt, name: basename(f.path) })
+    // the queue that was open when the file appeared, not now: the last shot may still be transferring when "next" is tapped
+    const queue = this.s.turns.filter((t) => t.at <= f.firstSeen).at(-1)?.queue ?? null
+    this.s.photos.push({ id, addedAt, name: basename(f.path), queue })
     this.ingest = { ...this.ingest, lastPhotoAt: addedAt }
-    this.changed('studio.photo_added', { photo: id, file: basename(f.path) })
+    this.changed('studio.photo_added', { photo: id, file: basename(f.path), queue })
   }
 
   private remember(key: string): void {
@@ -284,7 +324,7 @@ export class Studio {
   private submit(cmd: Extract<StudioCommand, { type: 'submit' }>): StudioResult {
     const existing = this.s.jobs.find((j) => j.draftId === cmd.draftId)
     if (existing) return { ok: true, jobId: existing.id }
-    const queue = parseQueue(cmd.queue, this.d.config.queueMax)
+    const queue = this.parseIssued(cmd.queue)
     if (queue === null) return { ok: false, error: this.queueError() }
     const t = this.template(cmd.templateId)
     if (!t) return { ok: false, error: 'ไม่พบกรอบนี้' }
@@ -415,13 +455,19 @@ export class Studio {
 
   // ------------------------------------------------------------------------------------------ helpers
 
+  private issued = (q: number) => Number.isInteger(q) && q >= 1 && q <= this.s.lastQueue
   private photo = (id: string) => this.s.photos.find((p) => p.id === id)
   private job = (id: string) => this.s.jobs.find((j) => j.id === id)
   private template = (id: string) => this.d.templates.find((t) => t.id === id)
   private photoPath = (id: string) => join(this.d.eventDir, 'photos', `${id}.jpg`)
   private thumbPath = (id: string) => join(this.d.eventDir, 'thumbs', `${id}.jpg`)
   private printPath = (id: string) => join(this.d.eventDir, 'prints', `${id}.jpg`)
-  private queueError = () => `กรอกเลขคิว 1–${this.d.config.queueMax}`
+  /** guests only get numbers that were opened, so a typo like 203 for 023 is refused */
+  private parseIssued = (text: string) => {
+    const q = parseQueue(text, this.d.config.queueMax)
+    return q !== null && this.issued(q) ? q : null
+  }
+  private queueError = () => (this.s.lastQueue ? `เลขคิวต้องเป็น 1–${this.s.lastQueue}` : 'ยังไม่ได้เปิดคิวแรก')
   private copiesError = () => `จำนวนใบต้องเป็น 1–${this.d.config.maxCopies}`
   private validCopies = (n: number) => Number.isInteger(n) && n >= 1 && n <= this.d.config.maxCopies
 
@@ -464,7 +510,7 @@ export class Studio {
     }
     // never silently start an event over: numbering would restart and overwrite photos
     if (files.length > 0) throw new Error(`อ่านข้อมูลงานไม่ได้: ${this.stateFile}`)
-    return { version: 1, nextPhoto: 1, nextJob: 1, paused: false, baselines: [], known: [], photos: [], jobs: [] }
+    return { version: 1, nextPhoto: 1, nextJob: 1, paused: false, lastQueue: 0, turns: [], frames: [], baselines: [], known: [], photos: [], jobs: [] }
   }
 
   /** Atomic: power loss leaves either the old or the new file, plus the previous one as .bak. */

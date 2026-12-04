@@ -5,6 +5,8 @@ export interface FoundFile {
   path: string
   /** identity of this exact file content: relative path + size + mtime (a camera may reuse IMG_0001.JPG) */
   key: string
+  /** when this file was first noticed (even half-written) — decides which queue the photo belongs to */
+  firstSeen: number
 }
 
 export interface ScanResult {
@@ -25,15 +27,20 @@ const MAX_DEPTH = 2
  * and during bursts, and a half-written file must not be read anyway.
  */
 export class FolderScanner {
-  private previous = new Map<string, string>()
+  private lastScan = Infinity
+  private previous = new Map<string, { key: string; firstSeen: number; stable: boolean }>()
 
-  constructor(private dir: string) {}
+  constructor(
+    private dir: string,
+    private now: () => number = Date.now
+  ) {}
 
   async scan(): Promise<ScanResult> {
     const all: FoundFile[] = []
     const ready: FoundFile[] = []
     let rawSeen = false
-    const current = new Map<string, string>()
+    const current: typeof this.previous = new Map()
+    const now = this.now()
 
     const walk = async (dir: string, depth: number): Promise<void> => {
       // the top folder must be readable (throws → "camera folder not found"); a vanished sub-folder is ignored
@@ -52,14 +59,21 @@ export class FolderScanner {
         const st = await stat(p).catch(() => null)
         if (!st) continue
         const key = `${relative(this.dir, p)}|${st.size}|${Math.floor(st.mtimeMs)}`
-        const f = { path: p, key }
+        const before = this.previous.get(p)
+        // created since the last look → use the exact moment, so a shot just before "next queue" stays in its queue
+        const appeared = st.birthtimeMs > this.lastScan && st.birthtimeMs <= now ? st.birthtimeMs : now
+        // a finished file whose content changed later is a new photo under a reused name
+        const firstSeen = before && (before.key === key || !before.stable) ? before.firstSeen : appeared
+        const stable = st.size > 0 && before?.key === key
+        const f = { path: p, key, firstSeen }
         all.push(f)
-        current.set(p, key)
-        if (st.size > 0 && this.previous.get(p) === key) ready.push(f)
+        current.set(p, { key, firstSeen, stable })
+        if (stable) ready.push(f)
       }
     }
     await walk(this.dir, 0)
     this.previous = current
+    this.lastScan = now
     // camera names count up, so name order = shooting order
     const byPath = (a: FoundFile, b: FoundFile) => a.path.localeCompare(b.path, 'en', { numeric: true })
     return { ready: ready.sort(byPath), all: all.sort(byPath), rawSeen }

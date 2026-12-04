@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { validateConfig } from '../src/main/config'
 import { MemoryLogger } from '../src/main/logger'
 import { Studio, type StudioDeps } from '../src/main/studio/studio'
-import { parseQueue, placePhoto, resizeSlots } from '../src/shared/studio'
+import { autoFill, nextToServe, parseQueue, summarizeQueues } from '../src/shared/studio'
 import { defaultConfig, fakeTemplate, StubPrinter } from './helpers'
 
 const cleanup: (() => void)[] = []
@@ -36,7 +36,7 @@ function open(r: ReturnType<typeof makeRoot>, over: Partial<StudioDeps> = {}) {
   const printer = new StubPrinter()
   const logger = new MemoryLogger()
   const studio = new Studio({
-    config: { eventId: 'e1', eventName: 'Test', inputDir: r.input, queueMax: 999, maxCopies: 10, pollMs: 1000 },
+    config: { eventId: 'e1', eventName: 'Test', inputDir: r.input, queueMax: 999, maxCopies: 10, pollMs: 1000, port: 8088 },
     eventDir: r.eventDir,
     templates: TEMPLATES,
     printer,
@@ -50,10 +50,16 @@ function open(r: ReturnType<typeof makeRoot>, over: Partial<StudioDeps> = {}) {
   return { ...r, studio, printer, logger }
 }
 
-/** studio with `n` imported photos */
+const next = async (s: Studio) => {
+  await s.command({ type: 'nextQueue', from: s.state.currentQueue })
+  return s.state.currentQueue
+}
+
+/** studio with `n` imported photos in queue 50 */
 async function withPhotos(n: number, over: Partial<StudioDeps> = {}) {
   const ctx = open(makeRoot(), over)
   await ctx.studio.poll() // baseline
+  for (let i = 0; i < 50; i++) await next(ctx.studio)
   for (let i = 1; i <= n; i++) writeFileSync(join(ctx.input, `IMG_${String(i).padStart(4, '0')}.JPG`), await jpeg('red'))
   await ctx.studio.poll()
   await ctx.studio.poll()
@@ -64,20 +70,15 @@ async function withPhotos(n: number, over: Partial<StudioDeps> = {}) {
 const submit = (s: Studio, o: Partial<{ draftId: string; queue: string; templateId: string; photoIds: string[]; copies: number }> = {}) =>
   s.command({ type: 'submit', draftId: crypto.randomUUID(), queue: '23', templateId: 'one', photoIds: ['P00001'], copies: 1, ...o })
 
-describe('queue numbers and slots', () => {
+describe('queue numbers and photo order', () => {
   it('parseQueue accepts 23 / 023 / Thai digits, rejects everything else', () => {
     expect(['23', '023', ' 23 ', '๐๒๓'].map((x) => parseQueue(x, 999))).toEqual([23, 23, 23, 23])
     expect(['', '0', '1000', '-5', '2.5', 'A23', '1e2'].map((x) => parseQueue(x, 999))).toEqual(Array(7).fill(null))
   })
-  it('placePhoto fills, replaces, swaps and removes', () => {
-    expect(placePhoto([null, null], 0, 'a')).toEqual(['a', null])
-    expect(placePhoto(['a', 'b'], 0, 'c')).toEqual(['c', 'b'])
-    expect(placePhoto(['a', 'b'], 0, 'b')).toEqual(['b', 'a'])
-    expect(placePhoto(['a', 'b'], 1, 'b')).toEqual(['a', null])
-  })
-  it('changing the frame keeps the chosen photos in order', () => {
-    expect(resizeSlots(['a', null, 'c'], 4)).toEqual(['a', 'c', null, null])
-    expect(resizeSlots(['a', 'b', 'c'], 2)).toEqual(['a', 'b'])
+  it('autoFill uses shooting order and repeats photos when the group has too few', () => {
+    expect(autoFill(['a', 'b', 'c', 'd', 'e'], 4)).toEqual(['a', 'b', 'c', 'd'])
+    expect(autoFill(['a', 'b', 'c'], 4)).toEqual(['a', 'b', 'c', 'a'])
+    expect(autoFill([], 2)).toEqual([null, null])
   })
 })
 
@@ -186,7 +187,7 @@ describe('jobs and print queue', () => {
 
   it('rejects a wrong queue number, photo count, unknown photo and copies', async () => {
     const { studio } = await withPhotos(1)
-    for (const bad of [{ queue: '0' }, { queue: 'abc' }, { templateId: 'two' }, { photoIds: ['P99999'] }, { copies: 0 }, { copies: 11 }, { templateId: 'nope' }]) {
+    for (const bad of [{ queue: '0' }, { queue: 'abc' }, { queue: '51' }, { templateId: 'two' }, { photoIds: ['P99999'] }, { copies: 0 }, { copies: 11 }, { templateId: 'nope' }]) {
       expect((await submit(studio, bad)).ok, JSON.stringify(bad)).toBe(false)
     }
     expect(studio.state.jobs).toEqual([])
@@ -330,4 +331,90 @@ describe('composing DSLR files', () => {
     for (let i = 0; i < a.length; i++) diff += Math.abs(a[i]! - b[i]!)
     expect(diff / a.length).toBeLessThan(1) // average difference per channel, out of 255
   }, 30_000)
+})
+
+describe('queues opened by the photographer', () => {
+  const shoot = async (ctx: ReturnType<typeof open>, name: string) => writeFileSync(join(ctx.input, name), await jpeg('red'))
+
+  it('photos go to the open queue; photos before the first queue have none', async () => {
+    const ctx = open(makeRoot())
+    await ctx.studio.poll()
+    const scan = async () => {
+      await ctx.studio.poll()
+      await ctx.studio.poll()
+    }
+    await shoot(ctx, '1.JPG')
+    await scan()
+    expect(await next(ctx.studio)).toBe(1)
+    await shoot(ctx, '2.JPG')
+    await shoot(ctx, '3.JPG')
+    await scan()
+    expect(await next(ctx.studio)).toBe(2)
+    await shoot(ctx, '4.JPG')
+    await scan()
+    expect(ctx.studio.state.photos.map((p) => p.queue)).toEqual([null, 1, 1, 2])
+  })
+
+  it('the last shot stays in its queue even when "next" is tapped before the file was noticed or finished', async () => {
+    const ctx = open(makeRoot())
+    await ctx.studio.poll()
+    await next(ctx.studio)
+    await new Promise((r) => setTimeout(r, 20))
+    await shoot(ctx, '1.JPG') // on disk, but the folder has not been looked at yet
+    await new Promise((r) => setTimeout(r, 20))
+    await next(ctx.studio)
+    await ctx.studio.poll()
+    await ctx.studio.poll()
+    expect(ctx.studio.state.photos.map((p) => p.queue)).toEqual([1])
+  })
+
+  it('a double click cannot skip a number', async () => {
+    const { studio } = open(makeRoot())
+    await Promise.all([1, 2, 3].map(() => studio.command({ type: 'nextQueue', from: null })))
+    expect(studio.state).toMatchObject({ currentQueue: 1, lastQueue: 1 })
+  })
+
+  it('reopening an earlier queue adds photos to it, and the next new number is still unused', async () => {
+    const ctx = open(makeRoot())
+    await ctx.studio.poll()
+    for (let i = 0; i < 3; i++) await next(ctx.studio)
+    expect((await ctx.studio.command({ type: 'openQueue', queue: 9 })).ok).toBe(false)
+    await ctx.studio.command({ type: 'openQueue', queue: 1 })
+    await shoot(ctx, '1.JPG')
+    await ctx.studio.poll()
+    await ctx.studio.poll()
+    expect(ctx.studio.state.photos[0]!.queue).toBe(1)
+    expect(await next(ctx.studio)).toBe(4)
+  })
+
+  it('moving photos to the right queue takes their print along', async () => {
+    const ctx = await withPhotos(2)
+    await submit(ctx.studio, { queue: '50' })
+    await ctx.studio.command({ type: 'movePhotos', photoIds: ['P00001'], queue: 7 })
+    expect(ctx.studio.state.photos.map((p) => p.queue)).toEqual([7, 50])
+    expect(ctx.studio.state.jobs[0]!.queue).toBe(7)
+  })
+
+  it('queue numbers and the open queue survive a restart', async () => {
+    const first = open(makeRoot())
+    await next(first.studio)
+    await next(first.studio)
+    first.studio.stop()
+    const second = open(first)
+    expect(second.studio.state).toMatchObject({ currentQueue: 2, lastQueue: 2 })
+  })
+
+  it('the iPad serves the oldest group that has photos and no print yet', async () => {
+    const ctx = await withPhotos(2)
+    await ctx.studio.command({ type: 'movePhotos', photoIds: ['P00001'], queue: 3 })
+    expect(nextToServe(summarizeQueues(ctx.studio.state))).toBe(3)
+    await submit(ctx.studio, { queue: '3' })
+    expect(nextToServe(summarizeQueues(ctx.studio.state))).toBe(50)
+  })
+
+  it('only existing frames can be offered, in the chosen order', async () => {
+    const { studio } = open(makeRoot())
+    await studio.command({ type: 'setFrames', frames: ['two', 'nope', 'one', 'two'] })
+    expect(studio.state.frames).toEqual(['two', 'one'])
+  })
 })

@@ -1,5 +1,5 @@
 // Types shared by main and renderer for the `studio` mode (DEC-020):
-// a photographer shoots with a DSLR, staff pick photos + frame, print, guests fetch photos by queue number.
+// the photographer taps "next queue" and shoots, staff pick the frame and print, guests fetch photos by queue number.
 import type { TemplateInfo } from './types'
 
 export interface StudioPhoto {
@@ -7,6 +7,8 @@ export interface StudioPhoto {
   addedAt: string
   /** original file name from the camera, shown to staff */
   name: string
+  /** the group this photo belongs to; null = taken before the first queue was opened */
+  queue: number | null
 }
 
 /**
@@ -41,6 +43,12 @@ export interface StudioState {
   queueMax: number
   maxCopies: number
   templates: TemplateInfo[]
+  /** queue number new photos go to; null until the photographer opens the first one */
+  currentQueue: number | null
+  /** highest number handed out so far */
+  lastQueue: number
+  /** frame ids offered at this event, in order; empty = all */
+  frames: string[]
   photos: StudioPhoto[]
   jobs: StudioJob[]
   ingest: { ok: boolean; error: string | null; lastPhotoAt: string | null; rejected: string[]; rawSeen: boolean }
@@ -49,6 +57,12 @@ export interface StudioState {
 }
 
 export type StudioCommand =
+  /** `from` = the number the device was showing: a double tap or a second device cannot skip a number */
+  | { type: 'nextQueue'; from: number | null }
+  /** back to an earlier group, e.g. they want one more shot */
+  | { type: 'openQueue'; queue: number }
+  | { type: 'movePhotos'; photoIds: string[]; queue: number }
+  | { type: 'setFrames'; frames: string[] }
   | { type: 'submit'; draftId: string; queue: string; templateId: string; photoIds: string[]; copies: number }
   | { type: 'preview'; templateId: string; photoIds: (string | null)[] }
   | { type: 'reprint'; jobId: string; copies: number }
@@ -69,23 +83,56 @@ export function parseQueue(input: string, max: number): number | null {
 export const formatQueue = (n: number): string => String(n).padStart(3, '0')
 
 /**
- * Put a photo into the active slot. If it already sits in another slot the two slots swap;
- * clicking the photo that is already in the active slot removes it.
+ * Photos for a frame in shooting order. A group with fewer photos than the frame has slots gets its photos repeated,
+ * so every frame can always be shown and printed.
  */
-export function placePhoto(slots: (string | null)[], active: number, photoId: string): (string | null)[] {
-  const next = [...slots]
-  if (next[active] === photoId) {
-    next[active] = null
-    return next
-  }
-  const other = next.indexOf(photoId)
-  if (other >= 0) next[other] = next[active] ?? null
-  next[active] = photoId
-  return next
+export function autoFill(photoIds: string[], count: number): (string | null)[] {
+  return Array.from({ length: count }, (_, i) => (photoIds.length ? photoIds[i % photoIds.length]! : null))
 }
 
-/** Keep the chosen photos when the frame changes to one with a different number of slots. */
-export function resizeSlots(slots: (string | null)[], count: number): (string | null)[] {
-  const chosen = slots.filter((s): s is string => s !== null)
-  return Array.from({ length: count }, (_, i) => chosen[i] ?? null)
+export interface QueueSummary {
+  /** null = photos without a queue */
+  queue: number | null
+  photoIds: string[]
+  /** jobs that were not cancelled */
+  jobs: StudioJob[]
+}
+
+/** Every queue that has photos or jobs, plus the current one, lowest number first; photos without a queue come first. */
+export function summarizeQueues(s: Pick<StudioState, 'photos' | 'jobs' | 'currentQueue'>): QueueSummary[] {
+  const map = new Map<number | null, QueueSummary>()
+  const get = (q: number | null) => {
+    let x = map.get(q)
+    if (!x) map.set(q, (x = { queue: q, photoIds: [], jobs: [] }))
+    return x
+  }
+  if (s.currentQueue !== null) get(s.currentQueue)
+  for (const p of s.photos) get(p.queue).photoIds.push(p.id)
+  for (const j of s.jobs) if (j.status !== 'cancelled') get(j.queue).jobs.push(j)
+  return [...map.values()].sort((a, b) => (a.queue ?? 0) - (b.queue ?? 0))
+}
+
+/** What the iPad gets: enough to choose a frame, nothing about this PC. */
+export type FrameState = Pick<StudioState, 'eventName' | 'currentQueue' | 'lastQueue' | 'frames' | 'templates' | 'photos' | 'jobs' | 'maxCopies'>
+
+/** The only things an iPad may ask for. */
+export type FrameCommand = Extract<StudioCommand, { type: 'submit' | 'preview' }>
+
+/** How an iPad reaches this PC (shown on the PC only, it contains the PIN). */
+export interface RemoteInfo {
+  urls: string[]
+  pin: string
+  devices: number
+  error: string | null
+}
+
+/** Frames offered at this event, in the chosen order; none chosen = all. */
+export function offeredFrames(s: Pick<StudioState, 'frames' | 'templates'>): TemplateInfo[] {
+  const chosen = s.frames.map((id) => s.templates.find((t) => t.id === id)).filter((t): t is TemplateInfo => !!t)
+  return chosen.length ? chosen : s.templates
+}
+
+/** The group to serve next: the oldest one with photos and nothing sent to print yet. */
+export function nextToServe(queues: QueueSummary[]): number | null {
+  return queues.find((q) => q.queue !== null && q.photoIds.length > 0 && q.jobs.length === 0)?.queue ?? null
 }

@@ -16,6 +16,7 @@ import { composeToFile } from './compose'
 import { BoothMachine } from './machine'
 import { RendererRpc } from './rpc'
 import { FileSessionStore } from './session'
+import { RemoteServer } from './studio/remote'
 import { Studio } from './studio/studio'
 import { loadTemplates } from './templates'
 
@@ -170,7 +171,22 @@ async function main(): Promise<void> {
     })
     ipcMain.handle('studio:get-state', () => studio.state)
     ipcMain.handle('studio:command', (_e, cmd: StudioCommand) => studio.command(cmd))
-    app.on('before-quit', () => studio.stop())
+    const remote = new RemoteServer({
+      port: config.studio.port,
+      secretFile: join(dataDir, 'events', config.studio.eventId, 'remote.json'),
+      webDir: join(__dirname, '../renderer'),
+      devUrl: process.env['ELECTRON_RENDERER_URL'],
+      studio,
+      templatePreview: (id) => templatesById.get(id)?.previewPath ?? null,
+      logger
+    })
+    ipcMain.handle('studio:remote', () => remote.info)
+    ipcMain.handle('studio:reset-pairing', () => remote.resetPairing())
+    app.on('before-quit', () => {
+      studio.stop()
+      remote.stop()
+    })
+    await remote.start()
     await load()
     studio.start()
     return

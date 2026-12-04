@@ -1,19 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   formatQueue,
   parseQueue,
-  placePhoto,
-  resizeSlots,
+  summarizeQueues,
   type JobStatus,
+  type QueueSummary,
+  type RemoteInfo,
   type StudioCommand,
   type StudioJob,
   type StudioState
 } from '../../../shared/studio'
+import { FramePicker, type FrameLink } from './FramePicker'
 import './studio.css'
 
-// Staff screen of the `studio` mode (DEC-020): photos left, the current group right, print queue below it.
+// The PC screen (DEC-020, DEC-022): the photographer opens queues and sees photos arrive, staff watch the print queue.
+// Choosing the frame normally happens on the iPad; the same page is available here if the iPad is out of action.
 
-const PAGE = 60
 const STATUS: Record<JobStatus, string> = {
   composing: 'กำลังประกอบรูป',
   waiting: 'รอพิมพ์',
@@ -24,45 +26,57 @@ const STATUS: Record<JobStatus, string> = {
 }
 
 const run = (cmd: StudioCommand) => window.booth.studio.command(cmd)
+const LINK: FrameLink = { run, online: true, thumb: (id) => `booth://studio/thumb/${id}.jpg`, frame: (t) => t.previewUrl }
+
+type View = 'shoot' | 'frame' | 'setup'
 
 export function StudioApp() {
   const [s, setS] = useState<StudioState | null>(null)
+  const [view, setView] = useState<View>('shoot')
   useEffect(() => {
     const off = window.booth.studio.onState(setS)
     void window.booth.studio.getState().then((first) => setS((cur) => cur ?? first))
     return off
   }, [])
   if (!s) return null
+  const open = s.jobs.filter((j) => ['composing', 'waiting', 'printing'].includes(j.status))
+  const tab = (v: View, label: string) => (
+    <button className={view === v ? 'on' : ''} aria-pressed={view === v} onClick={() => setView(v)}>
+      {label}
+    </button>
+  )
   return (
     <div className="studio">
-      <Header s={s} />
+      <header className="st-head">
+        <strong>{s.eventName}</strong>
+        {tab('shoot', 'ถ่ายรูป')}
+        {tab('frame', 'เลือกกรอบบนคอม')}
+        {tab('setup', 'ตั้งค่า')}
+        <span className="st-grow" />
+        {s.printer.id === 'mock' && <span className="st-pick">โหมดทดสอบ: พิมพ์ลงไฟล์ ยังไม่ออกกระดาษ</span>}
+        <span>รอพิมพ์ {open.reduce((n, j) => n + j.copies, 0)} ใบ</span>
+        <button onClick={() => void run({ type: 'pause', paused: !s.printer.paused })}>{s.printer.paused ? 'พิมพ์ต่อ' : 'พักการพิมพ์'}</button>
+      </header>
       <Alerts s={s} />
-      <Workspace s={s} />
+      {view === 'shoot' && (
+        <div className="st-body">
+          <Shoot s={s} />
+          <Jobs s={s} />
+        </div>
+      )}
+      {view === 'frame' && <FramePicker s={s} link={LINK} />}
+      {view === 'setup' && <Setup s={s} />}
     </div>
-  )
-}
-
-function Header({ s }: { s: StudioState }) {
-  const open = s.jobs.filter((j) => ['composing', 'waiting', 'printing'].includes(j.status))
-  return (
-    <header className="st-head">
-      <strong>{s.eventName}</strong>
-      <span>รูปทั้งหมด {s.photos.length}</span>
-      <span>รอพิมพ์ {open.reduce((n, j) => n + j.copies, 0)} ใบ</span>
-      <span className="st-grow" />
-      {s.printer.id === 'mock' && <span className="st-tag">โหมดทดสอบ: พิมพ์ลงไฟล์ ยังไม่ออกกระดาษ</span>}
-      <button onClick={() => void run({ type: 'pause', paused: !s.printer.paused })}>
-        {s.printer.paused ? 'พิมพ์ต่อ' : 'พักการพิมพ์'}
-      </button>
-    </header>
   )
 }
 
 function Alerts({ s }: { s: StudioState }) {
   const list: string[] = []
+  const loose = s.photos.filter((p) => p.queue === null).length
   if (s.ingest.error) list.push(s.ingest.error)
   if (s.ingest.rawSeen) list.push('พบไฟล์ RAW ในโฟลเดอร์กล้อง โปรแกรมใช้เฉพาะ JPEG ให้ตั้งกล้องเป็น JPEG หรือ RAW+JPEG')
   if (s.ingest.rejected.length) list.push(`เปิดรูปไม่ได้ ${s.ingest.rejected.length} ไฟล์: ${s.ingest.rejected.slice(-3).join(', ')} ให้ถ่ายใหม่`)
+  if (loose) list.push(`มี ${loose} รูปที่ถ่ายก่อนเปิดคิวแรก เลือก "ไม่มีคิว" แล้วย้ายไปคิวที่ถูก`)
   if (!s.printer.ready) list.push(`ปริ้นเตอร์ไม่พร้อม: ${s.printer.error ?? ''} งานยังอยู่ในคิวและจะพิมพ์ต่อเอง`)
   if (s.printer.paused) list.push('พักการพิมพ์อยู่')
   if (s.disk.low) list.push(`พื้นที่ดิสก์เหลือ ${s.disk.freeGb} GB`)
@@ -76,197 +90,143 @@ function Alerts({ s }: { s: StudioState }) {
   )
 }
 
-function Workspace({ s }: { s: StudioState }) {
-  const [templateId, setTemplateId] = useState(s.templates[0]!.id)
-  const template = s.templates.find((t) => t.id === templateId) ?? s.templates[0]!
-  const [slots, setSlots] = useState<(string | null)[]>(() => resizeSlots([], template.shots))
-  const [active, setActive] = useState(0)
-  const [queue, setQueue] = useState('')
-  const [copies, setCopies] = useState(1)
-  const [draftId, setDraftId] = useState(() => crypto.randomUUID())
-  const [sending, setSending] = useState(false)
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
-  const queueRef = useRef<HTMLInputElement>(null)
+function Shoot({ s }: { s: StudioState }) {
+  const queues = useMemo(() => summarizeQueues(s), [s])
+  /** undefined = follow the current queue */
+  const [shown, setShown] = useState<number | null | undefined>(undefined)
+  const [error, setError] = useState<string | null>(null)
+  const viewing = shown === undefined ? s.currentQueue : shown
+  const group = queues.find((q) => q.queue === viewing)
 
-  const pick = (photoId: string) => {
-    const next = placePhoto(slots, active, photoId)
-    setSlots(next)
-    setMessage(null)
-    // move on to the next empty slot so a group is picked with plain clicks
-    const empty = next.indexOf(null)
-    if (next[active] !== null && empty >= 0) setActive(empty)
+  const next = async () => {
+    const r = await run({ type: 'nextQueue', from: s.currentQueue })
+    setError(r.ok ? null : r.error)
+    setShown(undefined)
   }
-  const chooseTemplate = (id: string) => {
-    const t = s.templates.find((x) => x.id === id)!
-    const next = resizeSlots(slots, t.shots)
-    setTemplateId(id)
-    setSlots(next)
-    setActive(Math.max(0, next.indexOf(null)))
-  }
-
-  const queueNo = parseQueue(queue, s.queueMax)
-  const missing = slots.filter((x) => x === null).length
-  const blocked = missing > 0 ? `เลือกรูปอีก ${missing} รูป` : queueNo === null ? `กรอกเลขคิว 1–${s.queueMax}` : null
-
-  const submit = async () => {
-    if (blocked || sending) return
-    setSending(true)
-    const r = await run({ type: 'submit', draftId, queue, templateId: template.id, photoIds: slots as string[], copies }).catch(
-      (e: unknown) => ({ ok: false as const, error: String(e) })
-    )
-    setSending(false)
-    if (!r.ok) return setMessage({ ok: false, text: r.error })
-    setMessage({ ok: true, text: `ส่งพิมพ์คิว ${formatQueue(queueNo!)} แล้ว ${copies} ใบ` })
-    setDraftId(crypto.randomUUID())
-    setSlots(resizeSlots([], template.shots))
-    setActive(0)
-    setQueue('')
-    setCopies(1)
-    queueRef.current?.focus()
-  }
-
-  const usedBy = useMemo(() => {
-    const m = new Map<string, Set<number>>()
-    for (const j of s.jobs) {
-      if (j.status === 'cancelled') continue
-      for (const id of j.photoIds) m.set(id, (m.get(id) ?? new Set()).add(j.queue))
-    }
-    return m
-  }, [s.jobs])
-  const earlier = queueNo === null ? 0 : s.jobs.filter((j) => j.queue === queueNo && j.status !== 'cancelled').length
-
   return (
-    <div className="st-body">
-      <PhotoGrid s={s} slots={slots} usedBy={usedBy} onPick={pick} />
-      <aside className="st-side">
-        <section className="st-group">
-          <div className="st-preview-row">
-            <Preview templateId={template.id} slots={slots} />
-            <div className="st-controls">
-              <label>
-                เลขคิว
-                <input
-                  ref={queueRef}
-                  className="st-queue"
-                  value={queue}
-                  inputMode="numeric"
-                  maxLength={6}
-                  placeholder="001"
-                  onChange={(e) => {
-                    setQueue(e.target.value)
-                    setMessage(null)
-                  }}
-                  onKeyDown={(e) => e.key === 'Enter' && void submit()}
-                />
-              </label>
-              <div className="st-slots">
-                {slots.map((id, i) => (
-                  <button key={i} className={i === active ? 'on' : ''} onClick={() => setActive(i)} title={`ช่องที่ ${i + 1}`}>
-                    {id ? <img src={`booth://studio/thumb/${id}.jpg`} alt="" /> : null}
-                    <b>{i + 1}</b>
-                  </button>
-                ))}
-              </div>
-              <div className="st-copies">
-                <span>จำนวนใบ</span>
-                <button disabled={copies <= 1} onClick={() => setCopies(copies - 1)} aria-label="ลดจำนวนใบ">
-                  −
-                </button>
-                <b>{copies}</b>
-                <button disabled={copies >= s.maxCopies} onClick={() => setCopies(copies + 1)} aria-label="เพิ่มจำนวนใบ">
-                  +
-                </button>
-              </div>
-              {/* fixed height: the print button must not move under the pointer */}
-              <div className="st-message">
-                {message ? (
-                  <span className={message.ok ? 'st-ok' : 'st-warn'}>{message.text}</span>
-                ) : (
-                  earlier > 0 && <span className="st-pick">คิวนี้มีงานแล้ว {earlier} งาน ถ้าพิมพ์จะเพิ่มเป็นอีกงาน</span>
-                )}
-              </div>
-              <button className="st-print" disabled={!!blocked || sending} onClick={() => void submit()}>
-                {blocked ?? 'พิมพ์'}
-              </button>
-            </div>
-          </div>
-          <div className="st-templates">
-            {s.templates.map((t) => (
-              <button key={t.id} className={t.id === template.id ? 'on' : ''} onClick={() => chooseTemplate(t.id)}>
-                {t.previewUrl && <img src={t.previewUrl} alt="" loading="lazy" />}
-                <span>
-                  {t.size} · {t.shots} รูป
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-        <Jobs s={s} />
-      </aside>
-    </div>
-  )
-}
-
-function PhotoGrid(p: { s: StudioState; slots: (string | null)[]; usedBy: Map<string, Set<number>>; onPick: (id: string) => void }) {
-  const [unusedOnly, setUnusedOnly] = useState(false)
-  const [limit, setLimit] = useState(PAGE)
-  const list = useMemo(() => {
-    const newest = [...p.s.photos].reverse()
-    return unusedOnly ? newest.filter((x) => !p.usedBy.has(x.id) || p.slots.includes(x.id)) : newest
-  }, [p.s.photos, p.usedBy, p.slots, unusedOnly])
-  return (
-    <section className="st-photos">
-      <div className="st-bar">
-        <label>
-          <input type="checkbox" checked={unusedOnly} onChange={(e) => setUnusedOnly(e.target.checked)} /> เฉพาะรูปที่ยังไม่ได้ใช้
-        </label>
-        <span className="st-grow" />
-        <span>ใหม่สุดอยู่บนซ้าย</span>
-      </div>
-      {list.length === 0 && (
-        <div className="st-empty">
-          {p.s.photos.length === 0 ? 'รอรูปจากกล้อง' : 'ไม่มีรูปที่ยังไม่ได้ใช้'}
-          <small>{p.s.inputDir}</small>
+    <section className="st-shoot">
+      <div className="st-now">
+        <div>
+          <span>{s.currentQueue === null ? 'ยังไม่ได้เปิดคิว' : 'กำลังถ่ายคิว'}</span>
+          <b>{s.currentQueue === null ? '–' : formatQueue(s.currentQueue)}</b>
         </div>
-      )}
-      <div className="st-grid">
-        {list.slice(0, limit).map((x) => {
-          const slot = p.slots.indexOf(x.id)
-          const used = p.usedBy.get(x.id)
-          return (
-            <button key={x.id} className={slot >= 0 ? 'on' : ''} onClick={() => p.onPick(x.id)} title={x.name}>
-              <img src={`booth://studio/thumb/${x.id}.jpg`} alt={x.name} loading="lazy" />
-              {slot >= 0 && <b>{slot + 1}</b>}
-              {used && <span>คิว {[...used].map(formatQueue).join(', ')}</span>}
-            </button>
-          )
-        })}
+        <div className="st-count">
+          <b>{queues.find((q) => q.queue === s.currentQueue && q.queue !== null)?.photoIds.length ?? 0}</b>
+          <span>รูปเข้าแล้ว</span>
+        </div>
+        <button className="fp-print" onClick={() => void next()}>
+          {s.currentQueue === null ? 'เปิดคิวแรก' : `คิวถัดไป ${formatQueue(s.lastQueue + 1)}`}
+        </button>
       </div>
-      {list.length > limit && <button onClick={() => setLimit(limit + PAGE)}>ดูรูปเก่ากว่านี้ ({list.length - limit})</button>}
+      {error && <p className="st-warn">{error}</p>}
+      <nav className="fp-queues" aria-label="ดูรูปของคิว">
+        {[...queues].reverse().map((q) => (
+          <button key={q.queue ?? 'none'} className={q.queue === viewing ? 'on' : ''} onClick={() => setShown(q.queue === s.currentQueue ? undefined : q.queue)}>
+            <b>{q.queue === null ? 'ไม่มีคิว' : formatQueue(q.queue)}</b>
+            <span>{q.jobs.length ? 'สั่งพิมพ์แล้ว' : `${q.photoIds.length} รูป`}</span>
+          </button>
+        ))}
+      </nav>
+      {group && <QueuePhotos key={group.queue ?? 'none'} s={s} group={group} />}
     </section>
   )
 }
 
-function Preview({ templateId, slots }: { templateId: string; slots: (string | null)[] }) {
-  const [img, setImg] = useState<string | null>(null)
-  const [error, setError] = useState(false)
-  const key = `${templateId}|${slots.join(',')}`
-  useEffect(() => {
-    let current = true
-    const t = setTimeout(() => {
-      void run({ type: 'preview', templateId, photoIds: slots }).then((r) => {
-        if (!current) return // a newer choice is already being drawn
-        setError(!r.ok)
-        if (r.ok && r.image) setImg(r.image)
-      })
-    }, 80)
-    return () => {
-      current = false
-      clearTimeout(t)
+function QueuePhotos({ s, group }: { s: StudioState; group: QueueSummary }) {
+  const [picked, setPicked] = useState<string[]>([])
+  const [target, setTarget] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const move = async () => {
+    const q = parseQueue(target, s.lastQueue)
+    if (q === null) return setError(`เลขคิวต้องเป็น 1–${s.lastQueue}`)
+    const r = await run({ type: 'movePhotos', photoIds: picked, queue: q })
+    setError(r.ok ? null : r.error)
+    if (r.ok) {
+      setPicked([])
+      setTarget('')
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` covers templateId + slots by value
-  }, [key])
-  return <div className="st-preview">{error ? 'แสดงตัวอย่างไม่ได้' : img && <img src={img} alt="ตัวอย่างรูปที่จะพิมพ์" />}</div>
+  }
+  return (
+    <>
+      <div className="st-bar">
+        {picked.length === 0 ? (
+          <span>คลิกรูปที่อยู่ผิดคิวเพื่อย้าย</span>
+        ) : (
+          <>
+            <span>ย้าย {picked.length} รูปไปคิว</span>
+            <input autoFocus value={target} inputMode="numeric" onChange={(e) => setTarget(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void move()} />
+            <button onClick={() => void move()}>ย้าย</button>
+            <button onClick={() => setPicked([])}>ยกเลิก</button>
+          </>
+        )}
+        {error && <span className="st-warn">{error}</span>}
+        <span className="st-grow" />
+        {group.queue !== null && group.queue !== s.currentQueue && (
+          <button onClick={() => void run({ type: 'openQueue', queue: group.queue! })}>ถ่ายเพิ่มในคิว {formatQueue(group.queue)}</button>
+        )}
+      </div>
+      <div className="st-grid">
+        {group.photoIds.length === 0 && <div className="fp-empty">รอรูปจากกล้อง</div>}
+        {group.photoIds.map((id) => (
+          <button key={id} className={picked.includes(id) ? 'on' : ''} aria-pressed={picked.includes(id)} onClick={() => setPicked(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id])}>
+            <img src={LINK.thumb(id)} alt="" loading="lazy" />
+          </button>
+        ))}
+      </div>
+    </>
+  )
+}
+
+function Setup({ s }: { s: StudioState }) {
+  const [remote, setRemote] = useState<RemoteInfo | null>(null)
+  const load = useCallback(() => void window.booth.studio.remote().then(setRemote), [])
+  useEffect(() => {
+    load()
+    const t = setInterval(load, 3000)
+    return () => clearInterval(t)
+  }, [load])
+  const toggle = (id: string) => void run({ type: 'setFrames', frames: s.frames.includes(id) ? s.frames.filter((x) => x !== id) : [...s.frames, id] })
+  const shots = new Set(s.frames.map((id) => s.templates.find((t) => t.id === id)?.shots))
+  return (
+    <div className="st-setup">
+      <section>
+        <h2>ต่อ iPad</h2>
+        {remote?.error ? (
+          <p className="st-warn">{remote.error}</p>
+        ) : (
+          remote && (
+            <>
+              <p>ให้ iPad ต่อ Wi-Fi วงเดียวกับคอมนี้ แล้วเปิดที่อยู่นี้ใน Safari</p>
+              {remote.urls.length ? remote.urls.map((u) => <code key={u}>{u}</code>) : <p className="st-warn">คอมยังไม่ได้ต่อ Wi-Fi หรือสาย LAN</p>}
+              <p>
+                PIN <code>{remote.pin}</code>
+              </p>
+              <p>ต่ออยู่ {remote.devices} เครื่อง</p>
+              <button onClick={() => void window.booth.studio.resetPairing().then(load)}>เปลี่ยน PIN และตัดทุกเครื่อง</button>
+            </>
+          )
+        )}
+      </section>
+      <section>
+        <h2>กรอบของงานนี้</h2>
+        <p>{s.frames.length ? `เลือกไว้ ${s.frames.length} แบบ iPad จะแสดงตามลำดับที่เลือก` : 'ยังไม่ได้เลือก iPad จะแสดงทุกแบบ แนะนำ 3–5 แบบ'}</p>
+        {shots.size > 1 && <p className="st-pick">กรอบที่เลือกใช้จำนวนรูปไม่เท่ากัน แขกจะเห็นรูปไม่ครบหรือซ้ำในบางกรอบ</p>}
+        <div className="st-framelist">
+          {s.templates.map((t) => {
+            const n = s.frames.indexOf(t.id)
+            return (
+              <button key={t.id} className={n >= 0 ? 'on' : ''} aria-pressed={n >= 0} onClick={() => toggle(t.id)}>
+                {t.previewUrl && <img src={t.previewUrl} alt="" loading="lazy" />}
+                <span>
+                  {n >= 0 && <b>{n + 1}</b>} {t.size} · {t.shots} รูป
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+    </div>
+  )
 }
 
 function Jobs({ s }: { s: StudioState }) {
@@ -293,50 +253,32 @@ function Jobs({ s }: { s: StudioState }) {
         {jobs.map((j) => (
           <JobRow key={j.id} j={j} maxCopies={s.maxCopies} />
         ))}
-        {jobs.length === 0 && <div className="st-empty">{find ? 'ไม่พบเลขคิวนี้' : 'ยังไม่มีงานพิมพ์'}</div>}
+        {jobs.length === 0 && <div className="fp-empty">{find ? 'ไม่พบเลขคิวนี้' : 'ยังไม่มีงานพิมพ์'}</div>}
       </div>
     </section>
   )
 }
 
 function JobRow({ j, maxCopies }: { j: StudioJob; maxCopies: number }) {
-  const [editing, setEditing] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const act = useCallback(async (cmd: StudioCommand) => {
-    const r = await run(cmd)
-    setError(r.ok ? null : r.error)
-    return r.ok
-  }, [])
+  const act = (cmd: StudioCommand) => void run(cmd).then((r) => setError(r.ok ? null : r.error))
   const done = ['printed', 'failed', 'cancelled'].includes(j.status)
-  const saveQueue = async () => {
-    if (editing !== null && (await act({ type: 'setQueue', jobId: j.id, queue: editing }))) setEditing(null)
-  }
   return (
     <div className={`st-job ${j.status}`}>
       {j.composed ? <img src={`booth://studio/jobthumb/${j.id}.jpg`} alt="" loading="lazy" /> : <i />}
       <div className="st-jobinfo">
-        {editing === null ? (
-          <button className="st-link" onClick={() => setEditing(String(j.queue))} title="แก้เลขคิว">
-            คิว {formatQueue(j.queue)}
-          </button>
-        ) : (
-          <span>
-            <input autoFocus value={editing} onChange={(e) => setEditing(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void saveQueue()} />
-            <button onClick={() => void saveQueue()}>บันทึก</button>
-            <button onClick={() => setEditing(null)}>ยกเลิก</button>
-          </span>
-        )}
+        <strong>คิว {formatQueue(j.queue)}</strong>
         <span>
           {STATUS[j.status]} {j.status === 'printed' ? j.printedCopies : j.copies} ใบ
         </span>
         {(error ?? j.error) && <em>{error ?? j.error}</em>}
       </div>
       {done && (
-        <button onClick={() => void act({ type: 'reprint', jobId: j.id, copies: j.status === 'printed' ? 1 : Math.min(j.copies, maxCopies) })}>
+        <button onClick={() => act({ type: 'reprint', jobId: j.id, copies: j.status === 'printed' ? 1 : Math.min(j.copies, maxCopies) })}>
           {j.status === 'printed' ? 'พิมพ์เพิ่ม 1 ใบ' : `พิมพ์ ${j.copies} ใบ`}
         </button>
       )}
-      {['composing', 'waiting', 'failed'].includes(j.status) && <button onClick={() => void act({ type: 'cancel', jobId: j.id })}>ยกเลิก</button>}
+      {['composing', 'waiting', 'failed'].includes(j.status) && <button onClick={() => act({ type: 'cancel', jobId: j.id })}>ยกเลิก</button>}
     </div>
   )
 }

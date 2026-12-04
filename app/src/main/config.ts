@@ -64,6 +64,8 @@ export interface BoothConfig {
     queueMax: number
     maxCopies: number
     pollMs: number
+    /** iPads / phones on the same Wi-Fi open http://<this PC>:<port> (DEC-022) */
+    port: number
   }
   paths: { sessionsDir: string; logsDir: string; templatesDir: string }
   logRetentionDays: number
@@ -95,6 +97,7 @@ export function validateConfig(c: BoothConfig): string[] {
     if (!s.inputDir) errors.push('studio.inputDir must be the folder where the camera software saves photos')
     if (!Number.isInteger(s.queueMax) || s.queueMax < 1 || s.queueMax > 999999) errors.push('studio.queueMax must be an integer 1-999999')
     if (!Number.isInteger(s.maxCopies) || s.maxCopies < 1) errors.push('studio.maxCopies must be an integer >= 1')
+    if (!Number.isInteger(s.port) || s.port < 1024 || s.port > 65535) errors.push('studio.port must be 1024-65535')
     if (!(s.pollMs >= 200)) errors.push('studio.pollMs must be >= 200')
   }
 

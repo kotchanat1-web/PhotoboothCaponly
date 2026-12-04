@@ -2,6 +2,18 @@
 
 > รายการใหม่อยู่บนสุด (RULES หัวข้อ 11)
 
+### CHG-013 | 2026-12-04 | โหมด studio: กดคิวก่อนถ่าย + หน้าเลือกกรอบบน iPad
+- คำขอ: "คนถ่ายกดคิว ถ่ายรูป 3-5 รูป …", "ipad แค่เลือกกรอบ กล้อง DSLR ถ่ายเข้า โปรแกรม", "อยากจะมีกรอบ 3-5 แบบ"
+- อ้างอิง: DEC-022
+- ไฟล์ที่สร้างใหม่: `app/src/main/studio/remote.ts` (server สำหรับ iPad), `app/src/renderer/src/studio/FramePicker.tsx`, `FrameApp.tsx`, `app/tests/remote.test.ts`
+- ไฟล์ที่แก้: `app/src/shared/studio.ts`, `app/src/main/studio/studio.ts` (คิว, ย้ายรูป, กรอบของงาน), `ingest.ts` (เวลาที่ไฟล์เกิด), `StudioApp.tsx` + `studio.css` (หน้าถ่ายรูป, ตั้งค่า), `app/src/main/index.ts`, `preload/index.ts`, `renderer/src/main.tsx`, `index.html` (viewport), `config.ts` + `default.json` (`studio.port` 8088), `tests/studio.test.ts`
+- ผลกระทบ: หน้าเลือกรูปทีละช่องแบบ CHG-012 ถูกแทนที่; kiosk/event ไม่เปลี่ยน; ไม่มี library ใหม่
+- ทดสอบ:
+  - `vitest` 166/166 ✅, `tsc` ✅: รูปสุดท้ายอยู่คิวเดิมแม้กดคิวถัดไปก่อนไฟล์ถูกอ่าน, กดเบิ้ลเลขไม่ข้าม, ย้ายรูป, เปิดคิวเก่า, restart; iPad: ไม่มี PIN ไม่เห็นรูป, คำสั่งอื่นถูกปฏิเสธ, ใส่ PIN ผิดถูกล็อก, host/origin แปลกปลอม, พอร์ตชน
+  - แอปจริง + เบราว์เซอร์ขนาด iPad (1180×820 และ 820×1180): เปิดคิว → 4 รูปเข้าคิว 001 → เลือกกรอบจาก 5 แบบ → พิมพ์ 2 ใบ → ไปคิว 002 เอง; ปิดคอมแล้วเปิดใหม่ → ต่อกลับเองไม่ต้องใส่ PIN
+  - ⏳ ยังไม่ได้ทดสอบ: iPad / Safari จริงผ่าน Wi-Fi (รวม Windows Firewall), DSLR จริง, DS-RX1
+- อนุมัติโดย: User
+
 ### CHG-012 | 2026-12-04 | โหมด studio รอบ 1: ดึงรูปจากโฟลเดอร์กล้อง, หน้าจอทีมงาน, คิวพิมพ์
 - คำขอ: "อยากทำ Program Photobooth Event ก่อน …" → เลขคิวแทนแกลเลอรีรวม → "ไม่ต้องมีรหัส แล้วจะมีตรงไหน Error ได้มั้ย ถ้าคนในงานเยอะ"
 - อ้างอิง: DEC-020, DEC-021

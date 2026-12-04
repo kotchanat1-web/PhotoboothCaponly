@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { StudioCommand, StudioResult, StudioState } from '../shared/studio'
+import type { RemoteInfo, StudioCommand, StudioResult, StudioState } from '../shared/studio'
 import type { BoothMode, RpcMethod, Snapshot, UiEvent } from '../shared/types'
 
 type RpcHandler = () => Promise<unknown>
@@ -24,7 +24,9 @@ const api = {
       ipcRenderer.on('studio:state', fn)
       return () => ipcRenderer.removeListener('studio:state', fn)
     },
-    command: (cmd: StudioCommand): Promise<StudioResult> => ipcRenderer.invoke('studio:command', cmd)
+    command: (cmd: StudioCommand): Promise<StudioResult> => ipcRenderer.invoke('studio:command', cmd),
+    remote: (): Promise<RemoteInfo> => ipcRenderer.invoke('studio:remote'),
+    resetPairing: (): Promise<void> => ipcRenderer.invoke('studio:reset-pairing')
   },
   getSnapshot: (): Promise<Snapshot> => ipcRenderer.invoke('booth:get-snapshot'),
   onSnapshot: (cb: (s: Snapshot) => void): (() => void) => {

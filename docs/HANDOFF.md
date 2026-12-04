@@ -8,8 +8,8 @@
 - **ถ่ายใหม่ CAM-5 (CHG-009, DEC-017)** — หน้า Review มีปุ่ม "ถ่ายใหม่ (เหลือ N)" / "ใช้รูปนี้" — ทดสอบในแอปแล้ว
 - **ไดรเวอร์ digiCamControl (CHG-009, DEC-016)** — ตั้ง shutter/F/ISO/WB จาก config — **ยังไม่ได้ทดสอบกับกล้องจริง** (docs/DIGICAM-SETUP.md)
 - **server ตรวจการจ่ายเงิน (CHG-010, DEC-018/019)** — `server/` (Cloudflare Workers + D1) + provider `server` ในตู้ — ทดสอบครบวงจรกับ Omise จำลองแล้ว; **deploy แล้ว (CHG-011) ที่ https://photobooth-payments.photobooth-payments.workers.dev — ยังไม่มีบัญชี Omise**
-- **โหมด studio รอบ 1 (CHG-012, DEC-020/021)** — ช่างภาพถ่าย + ทีมงานเลือกรูป/กรอบ + เลขคิว + คิวพิมพ์ (ปริ้นเตอร์ยังจำลอง) — docs/STUDIO-SETUP.md; **User ให้ทำโหมดนี้ก่อนเรื่องอื่น**
-- PRD v1.7, DEC-001..021
+- **โหมด studio (CHG-012, CHG-013, DEC-020..022)** — ช่างภาพกดคิวที่คอม → รูป DSLR เข้าคิว → ทีมงานเลือกกรอบบน iPad → คิวพิมพ์ (ปริ้นเตอร์ยังจำลอง, แขกยังรับรูปไม่ได้) — docs/STUDIO-SETUP.md; **User ให้ทำโหมดนี้ก่อนเรื่องอื่น**
+- PRD v1.8, DEC-001..022
 - Business rules (PRD หัวข้อ 4) ยังเป็นร่างเสนอ BR-01..07 — ยังไม่ล็อก 🔒 (โค้ดทำตามร่างไว้แล้ว: BR-01, BR-02, BR-05, BR-06)
 - เครื่องพัฒนา Windows ตอนนี้: `app/config/local.json` = `{ "camera": { "driver": "webcam" } }` (User: "ตอนนี้เชื่อมต่อเป็นโหมด webcam ก่อน"); `%APPDATA%\photobooth\local.json` ตั้ง templatesDir สำหรับทดสอบ installer
 
@@ -23,7 +23,7 @@ git clone https://github.com/kotchanat1-web/PhotoboothCaponly.git
 cd PhotoboothCaponly\app
 npm install
 node node_modules/electron/install.js   # ISS-002
-npm test                                # 151/151 (CHG-012)
+npm test                                # 166/166 (CHG-013)
 npm run dev
 ```
 - ต้องติดตั้ง Node.js LTS (x64) และ Git for Windows ก่อน (เครื่องนี้: Node v22.23.2, npm 12.0.2)
@@ -45,6 +45,7 @@ npm run dev         # เปิดแอป
 - ปริ้นเตอร์จำลองคัดลอกไฟล์ตามจำนวนใบไปที่ `.../photobooth/mock-printer/`
 
 ## ทำเสร็จรอบล่าสุด
+- CHG-013: กดคิวก่อนถ่าย + หน้าเลือกกรอบบน iPad ผ่าน Wi-Fi (PIN) — test 166/166, ลองครบวงจรในเบราว์เซอร์ขนาด iPad
 - CHG-012: โหมด studio รอบ 1 — test 151/151, ทดสอบ 200 รูป / 160+ งานในแอปจริง, กู้คิวหลังปิดกลางคันได้
 - CHG-011: deploy server ขึ้น Cloudflare (D1 APAC, cron), ลงทะเบียนตู้ `dev-laptop` — health แจ้งขาด Omise key/webhook secret ตามคาด
 - CHG-010: server ตรวจการจ่ายเงิน — server test 25/25, ตู้ 128/128, ครบวงจรบนเครื่อง (webhook 0.45 วินาที, webhook หาย 1.3 วินาที, จ่ายหลังยกเลิก → รอชดเชย, server ล่ม → ไม่ให้จ่าย)
@@ -68,6 +69,7 @@ npm run dev         # เปิดแอป
 6. QR จ่ายเงิน / QR ดาวน์โหลด เป็นกล่องจำลอง — QR จริงต้องเพิ่ม library สร้าง QR (เสนอใน M2/M3)
 
 ## งานค้าง (เรียงตามความสำคัญ)
+- **ลองกับ iPad จริง**: ต่อ Wi-Fi วงเดียวกับคอม เปิดที่อยู่ในหน้าตั้งค่า (ถ้าเปิดไม่ได้ ตรวจ Windows Firewall ของ Photobooth/Electron พอร์ต 8088)
 - **studio รอบ 2**: ไดรเวอร์พิมพ์ DNP DS-RX1 ผ่าน driver Windows (4×6, 2×6 ตัดครึ่ง — ต้องลองกับเครื่องจริง; เครื่องพัฒนาปิด Print Spooler อยู่), สถานะกระดาษ, timeout ถ้าปริ้นเตอร์ค้าง
 - **studio รอบ 3**: อัปโหลด R2 แบบมีคิว, หน้าเว็บกรอกเลขคิว, QR ของงาน, ลบรูป 30 วัน, แยกโควตา/ป้องกันไม่ให้กระทบ server จ่ายเงิน (User ต้องเปิดใช้ R2)
 00. **User สมัคร Omise (ขอเปิด PromptPay)** → ตั้ง webhook `https://photobooth-payments.photobooth-payments.workers.dev/webhooks/omise` → `npx wrangler secret put OMISE_SECRET_KEY` และ `OMISE_WEBHOOK_SECRET` (User พิมพ์เอง) → เปลี่ยน `payment.provider` เป็น `"server"` ใน local.json (Cloudflare ทำเสร็จแล้ว — CHG-011) — จากนั้นทดสอบด้วย Omise test mode ("Mark as Successful") และตรวจ: รูป QR จาก `download_uri` ใช้ได้จริง, ลายเซ็น webhook จริงผ่าน
@@ -99,6 +101,7 @@ npm run dev         # เปิดแอป
 - โฟลเดอร์ `EDSDK/` (ไฟล์ .pas Delphi ลิขสิทธิ์ Canon ที่ User ได้มา ไม่มี DLL) อยู่ใน repo แต่ **ยังไม่ commit** — แนะนำไม่ใส่ git, รอ User ตัดสินใจ
 - เขียน path ไฟล์ด้วย `node:path` เสมอ ห้าม `/` ตายตัว (ISS-004) — ตอนนี้พัฒนาบนทั้ง Mac และ Windows
 - server: `server/` แยก package (vitest 5 + `@cloudflare/vitest-plugin`); `npm test` ใน server/ รันใน Workers runtime จำลอง; ทดสอบครบวงจรบนเครื่อง: `scripts/mock-omise.mjs` + `wrangler dev` (ขั้นตอนใน docs/SERVER-SETUP.md ข้อ ก.); `server/.dev.vars` และ D1 local (`server/.wrangler/`) อยู่บนเครื่องนี้ ไม่ขึ้น git — ตู้ทดสอบ `local1` ลงทะเบียนใน D1 local แล้ว (key ไม่ได้เก็บไว้ — ถ้าจะใช้อีก ให้ `add-booth` ใหม่)
+- studio iPad: `app/src/main/studio/remote.ts` เปิดหน้าเดียวกับ renderer (`main.tsx`: ไม่มี `window.booth` = iPad → `FrameApp`); หน้าเว็บเป็น http จึงใช้ `crypto.randomUUID` ไม่ได้
 - studio: `app/src/main/studio/studio.ts` (3 ลูปแยกกัน: ดึงรูป / ประกอบ / พิมพ์; state.json เขียนแบบ atomic), UI `app/src/renderer/src/studio/`; ถ่ายภาพหน้าจอผ่าน CDP ตอนหน้าต่างถูกบังจะได้รูปดำ (lazy image ไม่วาด) → เปิดด้วย `--disable-features=CalculateNativeWinOcclusion`
 - กล้อง digicam: `app/src/main/drivers/camera/digicam.ts` — คุยกับ digiCamControl web server (port 5513, `?slc=...`); API ตรวจจากซอร์สโค้ด master ไม่ใช่ tag 2.1.7; live view ผ่าน `booth://liveview/frame.jpg`
 - ทดสอบ UI อัตโนมัติบน Windows: `npx electron-vite dev --remoteDebuggingPort 9223` แล้วสั่ง `window.booth.send(...)` ผ่าน Chrome DevTools Protocol (สคริปต์ไม่ได้เก็บใน repo); ใน dev เรียกฟังก์ชันใน renderer ได้ด้วย `import('/src/liveview.tsx')`
