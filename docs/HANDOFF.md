@@ -7,7 +7,7 @@
 - **Windows (CHG-008)** — test/typecheck/dev ผ่านบน Windows; installer `npm run dist:win` build ได้ (CHG-009)
 - **ถ่ายใหม่ CAM-5 (CHG-009, DEC-017)** — หน้า Review มีปุ่ม "ถ่ายใหม่ (เหลือ N)" / "ใช้รูปนี้" — ทดสอบในแอปแล้ว
 - **ไดรเวอร์ digiCamControl (CHG-009, DEC-016)** — ตั้ง shutter/F/ISO/WB จาก config — **ยังไม่ได้ทดสอบกับกล้องจริง** (docs/DIGICAM-SETUP.md)
-- **server ตรวจการจ่ายเงิน (CHG-010, DEC-018/019)** — `server/` (Cloudflare Workers + D1) + provider `server` ในตู้ — ทดสอบครบวงจรกับ Omise จำลองแล้ว; **deploy แล้ว (CHG-011) ที่ https://photobooth-payments.photobooth-payments.workers.dev — ยังไม่มีบัญชี Omise**
+- **server ตรวจการจ่ายเงิน (CHG-010, DEC-018/019)** — `server/` (Cloudflare Workers + D1) + provider `server` ในตู้ — ทดสอบครบวงจรกับ Omise จำลองแล้ว; **deploy แล้ว (CHG-011) ที่ https://photobooth-payments.photobooth-payments.workers.dev — **Omise test mode เชื่อมแล้ว (CHG-028)** ยังไม่มีบัญชี live**
 - **โหมด studio (CHG-012, CHG-013, DEC-020..022)** — ช่างภาพกดคิวที่คอม → รูป DSLR เข้าคิว → ทีมงานเลือกกรอบบน iPad → คิวพิมพ์ (ปริ้นเตอร์ยังจำลอง)
 - **เว็บรับรูปของแขก (CHG-014, DEC-023)** — `gallery/` + อัปโหลดจากคอม + ป้าย QR — **ออนไลน์แล้ว (CHG-015)** ที่ https://photobooth-gallery.photobooth-payments.workers.dev, ลบรูปหลัง 30 วัน, รหัสอัปโหลดอยู่ใน local.json ของเครื่องนี้ (docs/GALLERY-SETUP.md) — docs/STUDIO-SETUP.md; **User ให้ทำโหมดนี้ก่อนเรื่องอื่น**
 - **คุมกล้องในโปรแกรม (CHG-017, DEC-024)** — เปิด/สั่ง digiCamControl เบื้องหลัง ใช้ได้ทั้ง Canon และ Nikon; **ยังไม่ได้ลองกับกล้องจริง**
@@ -59,6 +59,7 @@ npm run dev         # เปิดแอป
 - ปริ้นเตอร์จำลองคัดลอกไฟล์ตามจำนวนใบไปที่ `.../photobooth/mock-printer/`
 
 ## ทำเสร็จรอบล่าสุด
+- CHG-028: Omise test mode ครบวงจร (webhook จริงผ่าน); เครื่องพัฒนาตอนนี้เป็นโหมดตู้ + ปริ้นเตอร์จำลอง
 - CHG-027: ลบสิวแบบใหม่ ลดรอยแดง ปุ่มลบไฝ
 - CHG-026: รูปเดี่ยวบนเว็บแต่งแล้ว, หน้าเนียนเป็นเปอร์เซ็นต์
 - CHG-025: หน้า "งาน" สร้าง สลับ เปลี่ยนชื่องาน
@@ -104,7 +105,7 @@ npm run dev         # เปิดแอป
 - **studio รอบ 2**: ไดรเวอร์พิมพ์ DNP DS-RX1 ผ่าน driver Windows (4×6, 2×6 ตัดครึ่ง — ต้องลองกับเครื่องจริง; เครื่องพัฒนาปิด Print Spooler อยู่), สถานะกระดาษ, timeout ถ้าปริ้นเตอร์ค้าง
 - **User ลองเว็บรับรูปด้วยมือถือจริง**: สแกน (กล้องมือถือและ LINE) → คิว 1 ของงาน `phone-test` → บันทึกรูปบน iPhone และ Android; ลองเสร็จแล้วลบคิวนี้ออกจากเว็บ (หน้า "งาน" → เปิด `phone-test`) หรือปล่อยให้หมดอายุ 30 วัน
 - ISS-008 เฝ้าดู
-00. **User สมัคร Omise (ขอเปิด PromptPay)** → ตั้ง webhook `https://photobooth-payments.photobooth-payments.workers.dev/webhooks/omise` → `npx wrangler secret put OMISE_SECRET_KEY` และ `OMISE_WEBHOOK_SECRET` (User พิมพ์เอง) → เปลี่ยน `payment.provider` เป็น `"server"` ใน local.json (Cloudflare ทำเสร็จแล้ว — CHG-011) — จากนั้นทดสอบด้วย Omise test mode ("Mark as Successful") และตรวจ: รูป QR จาก `download_uri` ใช้ได้จริง, ลายเซ็น webhook จริงผ่าน
+00. ✅ test mode เสร็จ (CHG-028) — เหลือ: ขอเปิดบัญชี live + PromptPay live แล้วเปลี่ยนเป็น live key/webhook (SERVER-SETUP ข้อ ข.10) — เดิม: **User สมัคร Omise (ขอเปิด PromptPay)** → ตั้ง webhook `https://photobooth-payments.photobooth-payments.workers.dev/webhooks/omise` → `npx wrangler secret put OMISE_SECRET_KEY` และ `OMISE_WEBHOOK_SECRET` (User พิมพ์เอง) → เปลี่ยน `payment.provider` เป็น `"server"` ใน local.json (Cloudflare ทำเสร็จแล้ว — CHG-011) — จากนั้นทดสอบด้วย Omise test mode ("Mark as Successful") และตรวจ: รูป QR จาก `download_uri` ใช้ได้จริง, ลายเซ็น webhook จริงผ่าน
 0. **ทดสอบ digiCamControl กับกล้องจริง** ตาม docs/DIGICAM-SETUP.md — ส่ง log `camera.ready` (มี `exposure`) และผลการถ่าย; ตรวจว่า live view ขึ้นไหม และรูปแบบค่าที่ `?slc=list` ส่งกลับ
 1. ทดสอบ W2 (EOS 70D + EOS Webcam Utility) ตาม docs/WEBCAM-SETUP.md
 2. ลองตัวติดตั้งบนเครื่องที่ไม่เคยมี digiCamControl (docs/INSTALLER.md)

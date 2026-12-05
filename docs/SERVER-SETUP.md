@@ -48,10 +48,13 @@ npx wrangler dev --local --port 8787 --test-scheduled
 
 ---
 
-## สถานะ (2026-11-21)
+## สถานะ (2026-12-05)
 - ✅ Cloudflare: login แล้ว, D1 `photobooth` (APAC) สร้างแล้ว + migration แล้ว, deploy แล้วที่ **https://photobooth-payments.photobooth-payments.workers.dev**
 - ✅ ตู้ทดสอบ `dev-laptop` ลงทะเบียนแล้ว (key อยู่ใน `app/config/local.json` ของเครื่องพัฒนา)
-- ⏳ Omise: ยังไม่มีบัญชี → ข้อ ข.4, 6, 7 ยังไม่ได้ทำ — webhook URL สำหรับข้อ 6: `https://photobooth-payments.photobooth-payments.workers.dev/webhooks/omise`
+- ✅ Omise **test mode**: สมัครแล้ว, ตั้ง webhook + ใส่ key แล้ว (CHG-028); ลองครบวงจรแล้ว: ตู้สร้าง QR → dashboard ปุ่ม **Mark as paid** (ชื่อปุ่มจริง ไม่ใช่ "Mark as Successful") → webhook ลายเซ็นผ่าน → ตู้ไปหน้าเลือกกรอบใน ~2 วินาที; QR หมดอายุ → ตู้กลับหน้าแรก ✅
+- ⏳ live: ยังไม่ได้ขอเปิดบัญชีจริง/PromptPay live (ข้อ ข.10); ยังไม่ได้สแกนจ่ายด้วยแอปธนาคารจริง
+- ⚠️ ตู้ส่งสถานะไป `/v1/status` ได้ 404 (server ยังไม่มี endpoint นี้) — ไม่กระทบการจ่ายเงิน
+- Windows ที่ปิดการรันสคริปต์: ใช้ `npx.cmd` แทน `npx`
 
 ## ข. ขึ้นใช้งานจริง (User ทำเอง — ห้ามส่ง key ในแชท)
 1. สมัคร Cloudflare (ฟรี) → ใน `server/`: `npx wrangler login`
@@ -66,7 +69,7 @@ npx wrangler dev --local --port 8787 --test-scheduled
    npx wrangler secret put OMISE_WEBHOOK_SECRET    # secret จากข้อ 6
    ```
 8. ลงทะเบียนตู้: `node scripts/add-booth.mjs booth1 "ตู้หน้าร้าน" --remote` → ใส่ผลใน `%APPDATA%\photobooth\local.json` ของตู้ พร้อม `"baseUrl": "https://photobooth-payments.<ชื่อบัญชี>.workers.dev"`
-9. ทดสอบ: ตู้ → เลือก 1 ใบ → QR ขึ้น → Omise dashboard (test) → Charges → charge ล่าสุด → Actions → **Mark as Successful** → ตู้ต้องไปหน้าเลือกกรอบ
+9. ทดสอบ: ตู้ → เลือก 1 ใบ → QR ขึ้น → Omise dashboard (test) → Charges → charge ล่าสุด → Actions → **Mark as paid** (ภายใน 2 นาที ก่อน QR หมดอายุ) → ตู้ต้องไปหน้าเลือกกรอบ
 10. ใช้จริง: เปลี่ยนข้อ 6–7 เป็น live key / live webhook
 
 ## ราคา
