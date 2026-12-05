@@ -33,7 +33,7 @@ describe('events (DEC-031)', () => {
     const { dir, start } = place()
     const first = start()
     expect(first.current).toMatchObject({ id: 'event1', name: 'Event', inputDir: join(dir, 'photos', 'event1') })
-    const settings = { frames: ['a'], edit: { looks: ['gray'], smooth: 1 as const, blemish: true } }
+    const settings = { frames: ['a'], edit: { looks: ['gray'], smooth: 30, blemish: true } }
     first.create('  งานแต่ง   มายด์ ', settings)
     const second = start()
     expect(second.current).toEqual({ id: '2026-12-20', name: 'งานแต่ง มายด์', inputDir: join(dir, 'photos', '2026-12-20'), start: settings })

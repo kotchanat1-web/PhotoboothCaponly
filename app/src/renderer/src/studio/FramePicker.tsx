@@ -9,8 +9,9 @@ import {
   type FrameState,
   type StudioResult
 } from '../../../shared/studio'
-import { SMOOTH_NAMES, type PhotoEdit } from '../../../shared/edit'
+import type { PhotoEdit } from '../../../shared/edit'
 import type { TemplateInfo } from '../../../shared/types'
+import { Smooth } from '../Smooth'
 
 // Choose a frame for one group and print (DEC-022). The iPad shows only this; the PC has it as a fallback.
 
@@ -164,14 +165,7 @@ function EditBar({ s, edit, onChange }: { s: FrameState; edit: PhotoEdit; onChan
           ))}
         </div>
       )}
-      <div role="group" aria-label="หน้าเนียน">
-        <span>หน้าเนียน</span>
-        {SMOOTH_NAMES.map((name, i) => (
-          <button key={name} className={i === edit.smooth ? 'on' : ''} aria-pressed={i === edit.smooth} onClick={() => onChange({ ...edit, smooth: i as PhotoEdit['smooth'] })}>
-            {name}
-          </button>
-        ))}
-      </div>
+      <Smooth value={edit.smooth} onChange={(smooth) => onChange({ ...edit, smooth })} />
       <button className={edit.blemish ? 'on' : ''} aria-pressed={edit.blemish} onClick={() => onChange({ ...edit, blemish: !edit.blemish })}>
         ลบสิว
       </button>

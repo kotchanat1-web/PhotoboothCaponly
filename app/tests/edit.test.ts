@@ -75,10 +75,10 @@ describe('retouching (DEC-030)', () => {
     for (const [x, y] of [[475, 380], [421, 361], [600, 725], [502, 702], mole, [100, 500]] as const) expect(rgb(c, x, y)).toEqual(rgb(before, x, y))
   })
 
-  it('smooths skin more with each level, not the shirt, and keeps edges', async () => {
+  it('smooths skin more with each percentage, not the shirt, and keeps edges', async () => {
     const before = drawing().c
     const rough = [roughness(before, 600, 200, 100)]
-    for (const smooth of [1, 2, 3] as const) {
+    for (const smooth of [10, 30, 70, 100]) {
       const { c, face } = drawing()
       await retouch(c, [face], { smooth, blemish: false })
       rough.push(roughness(c, 600, 200, 100))
@@ -86,16 +86,17 @@ describe('retouching (DEC-030)', () => {
       expect(rgb(c, 475, 380)).toEqual(rgb(before, 475, 380))
       expect(Math.abs(rgb(c, 475, 356)[1]! - 178)).toBeLessThan(14) // skin right above the eye did not turn dark
     }
-    expect(rough[1]).toBeLessThan(rough[0]! * 0.75)
-    expect(rough[2]).toBeLessThan(rough[1]!)
-    expect(rough[3]).toBeLessThan(rough[0]! * 0.4)
+    expect(rough).toEqual([...rough].sort((a, b) => b - a))
+    expect(rough[1]).toBeLessThan(rough[0]! * 0.95)
+    expect(rough[2]).toBeLessThan(rough[0]! * 0.75)
+    expect(rough[4]).toBeLessThan(rough[0]! * 0.4)
   })
 
   it('works without faces, with faces partly outside and on tiny pictures', async () => {
     for (const [w, h] of [[1, 1], [3, 40], [200, 120]] as const) {
       const c = createCanvas(w, h)
-      await retouch(c, [{ x: -50, y: -20, w: 90, h: 120 }], { smooth: 3, blemish: true })
-      await retouch(c, [], { smooth: 1, blemish: true })
+      await retouch(c, [{ x: -50, y: -20, w: 90, h: 120 }], { smooth: 100, blemish: true })
+      await retouch(c, [], { smooth: 5, blemish: true })
     }
   })
 })
@@ -153,7 +154,8 @@ describe('editing in previews and prints', () => {
   const { looks } = loadLooks('none')
   it('refuses unknown looks and repairs the rest', () => {
     expect(parseEdit(undefined, looks)).toEqual(NO_EDIT)
-    expect(parseEdit({ look: 'gray', smooth: 9, blemish: 'x' }, looks)).toEqual({ look: 'gray', smooth: 0, blemish: false })
+    for (const smooth of [101, -5, 2.5, NaN, '40']) expect(parseEdit({ look: 'gray', smooth, blemish: 'x' }, looks)).toEqual({ look: 'gray', smooth: 0, blemish: false })
+    expect(parseEdit({ look: '', smooth: 45 }, looks)!.smooth).toBe(45)
     expect(parseEdit({ look: '../x' }, looks)).toBeNull()
   })
 
@@ -169,7 +171,7 @@ describe('editing in previews and prints', () => {
     }
     write('rgb(0,200,0)')
     const out = join(root, 'out.jpg')
-    const gray = { look: 'gray', smooth: 2 as const, blemish: true }
+    const gray = { look: 'gray', smooth: 70, blemish: true }
     await composeLargePhotos(t, [photo], out, editor.forPrint(gray))
     const read = async (src: string | Buffer) => {
       const c = createCanvas(100, 200)
@@ -180,6 +182,10 @@ describe('editing in previews and prints', () => {
       expect(Math.abs(r.photo[0]! - r.photo[1]!)).toBeLessThan(4)
       expect(r.frame[0]! - r.frame[1]!).toBeGreaterThan(240)
     }
+    const whole = await editor.photo(photo, gray, 150)
+    expect([whole.width, whole.height]).toEqual([150, 150])
+    expect(Math.abs(rgb(whole, 75, 75)[0]! - rgb(whole, 75, 75)[1]!)).toBeLessThan(4)
+    expect(rgb(await editor.photo(photo, NO_EDIT, 9999), 75, 75)[1]!).toBeGreaterThan(190)
     expect(editor.forPrint(NO_EDIT)).toBeUndefined()
     write('rgb(255,255,255)')
     utimesSync(photo, new Date(), new Date(Date.now() + 5000))
@@ -205,18 +211,18 @@ describe('SelectFilter in the booth (IMG-1)', () => {
     return ctx
   }
   it('waits for the customer, then prints with what was chosen; the next customer starts fresh', async () => {
-    const ctx = await shoot({ mode: 'event', edit: { boothStep: true, smooth: 1 } })
+    const ctx = await shoot({ mode: 'event', edit: { boothStep: true, smooth: 30 } })
     expect(ctx.m.snapshot.state).toBe('SelectFilter')
-    expect(ctx.m.snapshot.edit).toEqual({ look: '', smooth: 1, blemish: false })
-    ctx.m.dispatch({ type: 'SET_EDIT', edit: { look: 'not offered', smooth: 3, blemish: true } })
-    expect(ctx.m.snapshot.edit.smooth).toBe(1)
-    ctx.m.dispatch({ type: 'SET_EDIT', edit: { look: '', smooth: 3, blemish: true } })
+    expect(ctx.m.snapshot.edit).toEqual({ look: '', smooth: 30, blemish: false })
+    ctx.m.dispatch({ type: 'SET_EDIT', edit: { look: 'not offered', smooth: 100, blemish: true } })
+    expect(ctx.m.snapshot.edit.smooth).toBe(30)
+    ctx.m.dispatch({ type: 'SET_EDIT', edit: { look: '', smooth: 85, blemish: true } })
     ctx.m.dispatch({ type: 'ACCEPT_EDIT' })
     await tick()
-    expect(ctx.composer.edits).toEqual([{ look: '', smooth: 3, blemish: true }])
+    expect(ctx.composer.edits).toEqual([{ look: '', smooth: 85, blemish: true }])
     expect(ctx.m.snapshot.state).toBe('ShowQR')
     ctx.m.dispatch({ type: 'FINISH' })
-    expect(ctx.m.snapshot.edit.smooth).toBe(1)
+    expect(ctx.m.snapshot.edit.smooth).toBe(30)
   })
   it('goes on by itself when nobody taps (BR-02)', async () => {
     const ctx = await shoot({ mode: 'event', edit: { boothStep: true } })

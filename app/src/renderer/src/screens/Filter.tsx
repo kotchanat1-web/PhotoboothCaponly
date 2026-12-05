@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { SMOOTH_NAMES, type PhotoEdit } from '../../../shared/edit'
+import type { PhotoEdit } from '../../../shared/edit'
 import type { Snapshot } from '../../../shared/types'
+import { Smooth } from '../Smooth'
 import { t } from '../strings'
 import { send, TimeoutBadge } from './common'
 
@@ -26,12 +27,7 @@ export function SelectFilter({ s }: { s: Snapshot }) {
           ))}
         </div>
         <div className="filter-row">
-          <span>{t.smooth}</span>
-          {SMOOTH_NAMES.map((name, i) => (
-            <button key={name} data-smooth={i} aria-pressed={i === s.edit.smooth} className={i === s.edit.smooth ? 'active' : ''} onClick={() => set({ smooth: i as PhotoEdit['smooth'] })}>
-              {name}
-            </button>
-          ))}
+          <Smooth value={s.edit.smooth} onChange={(smooth) => set({ smooth })} />
         </div>
         <div className="filter-row">
           <span>{t.blemish}</span>

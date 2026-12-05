@@ -3,8 +3,8 @@
 export interface PhotoEdit {
   /** id of a look; "" = colours as they were taken */
   look: string
-  /** smoother skin: 0 = off … 3 = strong */
-  smooth: 0 | 1 | 2 | 3
+  /** smoother skin in percent: 0 = off … 100 = strongest */
+  smooth: number
   /** removes pimples in faces */
   blemish: boolean
 }
@@ -16,7 +16,10 @@ export interface LookInfo {
 
 export const NO_EDIT: PhotoEdit = { look: '', smooth: 0, blemish: false }
 export const isEdited = (e: PhotoEdit): boolean => e.look !== '' || e.smooth > 0 || e.blemish
-export const SMOOTH_NAMES = ['ปิด', 'เบา', 'กลาง', 'มาก'] as const
+export const isSmooth = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100
+
+/** Version 0.5.0 and older saved steps 0–3; pages only ever send multiples of 5, so 1–3 cannot be percent. */
+export const fromSteps = <E extends { smooth: number }>(e: E): E => ({ ...e, smooth: { 1: 30, 2: 70, 3: 100 }[e.smooth] ?? e.smooth })
 
 /** What a page sent, made safe: unknown looks are refused, the rest is brought into range. */
 export function parseEdit(x: unknown, looks: LookInfo[]): PhotoEdit | null {
@@ -24,6 +27,6 @@ export function parseEdit(x: unknown, looks: LookInfo[]): PhotoEdit | null {
   const e = x as Partial<PhotoEdit>
   const look = e.look ?? ''
   if (typeof look !== 'string' || (look !== '' && !looks.some((l) => l.id === look))) return null
-  const smooth = [0, 1, 2, 3].includes(e.smooth as number) ? (e.smooth as PhotoEdit['smooth']) : 0
+  const smooth = isSmooth(e.smooth) ? e.smooth : 0
   return { look, smooth, blemish: e.blemish === true }
 }

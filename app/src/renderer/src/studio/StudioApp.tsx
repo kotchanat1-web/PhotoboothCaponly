@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { SMOOTH_NAMES, type PhotoEdit } from '../../../shared/edit'
 import {
   EXPOSURE,
   formatQueue,
@@ -18,6 +17,7 @@ import {
   type SwitchAction,
   type SwitchInfo
 } from '../../../shared/studio'
+import { Smooth } from '../Smooth'
 import { Events } from './Events'
 import { FramePicker, type FrameLink } from './FramePicker'
 import './studio.css'
@@ -406,12 +406,7 @@ function EventEditing({ s }: { s: StudioState }) {
       </div>
       <p>ค่าเริ่มต้นของทุกคิว เปลี่ยนทีละคิวได้บน iPad</p>
       <div className="st-looks">
-        <span>หน้าเนียน</span>
-        {SMOOTH_NAMES.map((name, i) => (
-          <button key={name} className={i === e.smooth ? 'on' : ''} aria-pressed={i === e.smooth} onClick={() => set({ smooth: i as PhotoEdit['smooth'] })}>
-            {name}
-          </button>
-        ))}
+        <Smooth value={e.smooth} onChange={(smooth) => set({ smooth })} />
         <button className={e.blemish ? 'on' : ''} aria-pressed={e.blemish} onClick={() => set({ blemish: !e.blemish })}>
           ลบสิว
         </button>

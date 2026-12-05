@@ -443,13 +443,13 @@ describe('editing (DEC-030)', () => {
     const { FaceFinder } = await import('../src/main/edit/faces')
     const { loadLooks } = await import('../src/main/edit/looks')
     const editor = new PhotoEditor(loadLooks('none').looks, new FaceFinder('none', new MemoryLogger()))
-    const over = { editor, editDefaults: { looks: ['warm', 'gone'], smooth: 1 as const, blemish: true } }
+    const over = { editor, editDefaults: { looks: ['warm', 'gone'], smooth: 30, blemish: true } }
     const ctx = await withPhotos(1, over)
-    expect(ctx.studio.state.edit).toEqual({ looks: ['warm'], smooth: 1, blemish: true })
-    await ctx.studio.command({ type: 'setEdit', edit: { looks: ['gray', 'nonsense'], smooth: 2, blemish: false } })
-    expect(ctx.studio.state.edit).toEqual({ looks: ['gray'], smooth: 2, blemish: false })
+    expect(ctx.studio.state.edit).toEqual({ looks: ['warm'], smooth: 30, blemish: true })
+    await ctx.studio.command({ type: 'setEdit', edit: { looks: ['gray', 'nonsense'], smooth: 70, blemish: false } })
+    expect(ctx.studio.state.edit).toEqual({ looks: ['gray'], smooth: 70, blemish: false })
     const preview = async (look: string) => {
-      const r = await ctx.studio.command({ type: 'preview', templateId: 'one', photoIds: ['P00001'], edit: { look, smooth: 2, blemish: true } })
+      const r = await ctx.studio.command({ type: 'preview', templateId: 'one', photoIds: ['P00001'], edit: { look, smooth: 70, blemish: true } })
       return r.ok ? r.image! : r.error
     }
     expect(await preview('nonsense')).not.toContain('data:')
@@ -466,12 +466,22 @@ describe('editing (DEC-030)', () => {
   })
 })
 
+describe('events of version 0.5.0 and older (DEC-032)', () => {
+  it('their smoothing steps become percent', async () => {
+    const r = makeRoot()
+    const { studio } = open(r, { start: { frames: [], edit: { looks: [], smooth: 2, blemish: false } } })
+    await studio.command({ type: 'setFrames', frames: [] }) // writes the file
+    studio.stop()
+    expect(open(r).studio.state.edit.smooth).toBe(70)
+  })
+})
+
 describe('a new event (DEC-031)', () => {
   it('begins with the frames and editing of the last one, later changes are its own', async () => {
     const r = makeRoot()
-    const start = { frames: ['two', 'gone'], edit: { looks: [], smooth: 2 as const, blemish: true } }
+    const start = { frames: ['two', 'gone'], edit: { looks: [], smooth: 70, blemish: true } }
     const { studio } = open(r, { start })
-    expect(studio.state).toMatchObject({ frames: ['two'], edit: { smooth: 2, blemish: true }, lastQueue: 0, photos: [] })
+    expect(studio.state).toMatchObject({ frames: ['two'], edit: { smooth: 70, blemish: true }, lastQueue: 0, photos: [] })
     await studio.command({ type: 'setFrames', frames: ['one'] })
     studio.stop()
     expect(open(r, { start }).studio.state.frames).toEqual(['one'])

@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFil
 import { readFile, rename, rm, statfs, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { createCanvas, loadImage, type Canvas, type Image } from '@napi-rs/canvas'
-import { NO_EDIT, parseEdit, type PhotoEdit } from '../../shared/edit'
+import { fromSteps, NO_EDIT, parseEdit, type PhotoEdit } from '../../shared/edit'
 import { parseQueue, type EventEdit, type StudioCommand, type StudioJob, type StudioPhoto, type StudioResult, type StudioState } from '../../shared/studio'
 import type { BoothConfig } from '../config'
 import { composeLargePhotos, freeImages, renderTemplate, type PhotoSource, type SlotEdit } from '../compose'
@@ -582,7 +582,10 @@ export class Studio {
     const files = [this.stateFile, `${this.stateFile}.bak`].filter((f) => existsSync(f))
     for (const f of files) {
       try {
-        return JSON.parse(readFileSync(f, 'utf8')) as Persisted
+        const s = JSON.parse(readFileSync(f, 'utf8')) as Persisted
+        if (s.edit) s.edit = fromSteps(s.edit)
+        for (const j of s.jobs) if (j.edit) j.edit = fromSteps(j.edit)
+        return s
       } catch (e) {
         this.d.logger.log('error', 'studio.state_unreadable', { file: basename(f), error: String(e) })
       }

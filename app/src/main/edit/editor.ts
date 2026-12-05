@@ -26,6 +26,18 @@ export class PhotoEditor {
     return async (slot, path, whole) => this.apply(slot, e, await this.key(path), path, whole)
   }
 
+  /** One whole photo, edited, at most `max` pixels long: the single pictures on the guest page. */
+  async photo(path: string, e: PhotoEdit, max: number): Promise<Canvas> {
+    const img = await loadImage(path)
+    const s = Math.min(1, max / Math.max(img.width, img.height))
+    const c = createCanvas(Math.max(1, Math.round(img.width * s)), Math.max(1, Math.round(img.height * s)))
+    const g = c.getContext('2d')
+    g.imageSmoothingQuality = 'high'
+    g.drawImage(img, 0, 0, c.width, c.height)
+    if (isEdited(e)) await this.apply(c, e, await this.key(path), path, { x: 0, y: 0, w: c.width, h: c.height })
+    return c
+  }
+
   /** A small edited copy of a photo; `from` may be an existing thumbnail of it. */
   async preview(path: string, e: PhotoEdit, from = path): Promise<Canvas> {
     const key = await this.key(path)

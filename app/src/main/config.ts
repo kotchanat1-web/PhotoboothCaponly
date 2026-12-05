@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
-import type { PhotoEdit } from '../shared/edit'
+import { isSmooth, type PhotoEdit } from '../shared/edit'
 import type { BoothMode } from '../shared/types'
 
 export interface BoothConfig {
@@ -170,7 +170,8 @@ export function validateConfig(c: BoothConfig): string[] {
   }
 
   if (!Array.isArray(c.edit.looks) || c.edit.looks.some((l) => typeof l !== 'string')) errors.push('edit.looks must be a list of filter ids')
-  if (![0, 1, 2, 3].includes(c.edit.smooth)) errors.push('edit.smooth must be 0, 1, 2 or 3')
+  // 1–3 were steps until version 0.5.0; as percent they would silently do nothing
+  if (!isSmooth(c.edit.smooth) || [1, 2, 3].includes(c.edit.smooth)) errors.push('edit.smooth is a percentage: 0 (off) or 5 to 100')
 
   const relay = c.relay
   if (!['mock', 'none', 'serial', 'http'].includes(relay.driver)) errors.push('relay.driver must be "mock", "none", "serial" or "http"')

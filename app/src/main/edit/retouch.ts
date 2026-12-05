@@ -20,12 +20,19 @@ type Plane = Float32Array
 const SMALL = 1000
 /** Width of a face on the copy used for finding pimples. */
 const FACE_PX = 320
+/** percent → how much of the skin is replaced, and how big a difference in brightness still counts as skin */
 const SMOOTH = [
-  { amount: 0, edge: 0 },
-  { amount: 0.5, edge: 7 },
-  { amount: 0.72, edge: 10 },
-  { amount: 0.9, edge: 14 }
-] as const
+  { at: 0, amount: 0, edge: 4 },
+  { at: 30, amount: 0.5, edge: 7 },
+  { at: 70, amount: 0.72, edge: 10 },
+  { at: 100, amount: 0.9, edge: 14 }
+]
+function strength(percent: number): { amount: number; edge: number } {
+  const i = Math.max(1, SMOOTH.findIndex((s) => percent <= s.at))
+  const [a, b] = [SMOOTH[i - 1]!, SMOOTH[i]!]
+  const t = (percent - a.at) / (b.at - a.at)
+  return { amount: a.amount + t * (b.amount - a.amount), edge: a.edge + t * (b.edge - a.edge) }
+}
 
 export async function retouch(canvas: Canvas, faces: Face[], e: Pick<PhotoEdit, 'smooth' | 'blemish'>): Promise<void> {
   const ctx = canvas.getContext('2d')
@@ -150,7 +157,7 @@ interface Layer {
 }
 
 /** An edge-keeping average (guided filter): flat skin becomes its surroundings, edges and features stay. */
-function smoothLayer(canvas: Canvas, faces: Face[], level: 1 | 2 | 3): Layer {
+function smoothLayer(canvas: Canvas, faces: Face[], percent: number): Layer {
   const s = Math.min(1, SMALL / Math.max(canvas.width, canvas.height))
   const w = Math.max(1, Math.round(canvas.width * s))
   const h = Math.max(1, Math.round(canvas.height * s))
@@ -159,7 +166,7 @@ function smoothLayer(canvas: Canvas, faces: Face[], level: 1 | 2 | 3): Layer {
   const mask = boxBlur(skinMask(sp, small.length ? small.map((f) => skinOf(sp, w, h, f)) : [ANY_SKIN]), w, h, 1)
   const faceW = small.length ? median(small.map((f) => f.w)) : Math.min(w, h) * 0.2
   const r = Math.max(1, Math.round(faceW * 0.045))
-  const { amount, edge } = SMOOTH[level]
+  const { amount, edge } = strength(percent)
 
   const mean = boxBlur(sp.y, w, h, r)
   const square = boxBlur(sp.y.map((v) => v * v), w, h, r)

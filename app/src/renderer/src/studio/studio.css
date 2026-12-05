@@ -104,6 +104,9 @@
 .fp-edit div { display: flex; align-items: center; gap: 6px; }
 .studio .fp-edit button { min-height: 46px; padding: 8px 13px; }
 .fp-edit span, .st-looks span { color: var(--dim); }
+.studio .smooth { display: flex; align-items: center; gap: 10px; }
+.studio .smooth input { width: 220px; height: 46px; padding: 0; background: none; border: 0; accent-color: var(--pick); touch-action: none; }
+.smooth output { min-width: 3.2em; font-variant-numeric: tabular-nums; }
 .st-looks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 14px; }
 
 /* PC: events */

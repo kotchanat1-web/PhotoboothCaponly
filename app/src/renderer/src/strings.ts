@@ -41,7 +41,6 @@ export const t = {
   autoStartIn: 'เริ่มอัตโนมัติใน',
   chooseFilter: 'แต่งรูป',
   original: 'ภาพเดิม',
-  smooth: 'หน้าเนียน',
   blemish: 'ลบสิว',
   off: 'ปิด',
   on: 'เปิด',

@@ -308,6 +308,7 @@ async function main(): Promise<void> {
       },
       stateFile: join(eventDir, 'share.json'),
       studio,
+      edited: (path, e, max) => editor.photo(path, e, max),
       logger
     })
     const ownCamera = config.studio.camera === 'builtin'

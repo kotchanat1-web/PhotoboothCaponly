@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { createCanvas, loadImage } from '@napi-rs/canvas'
+import { createCanvas, loadImage, type Canvas, type Image } from '@napi-rs/canvas'
+import { isEdited, NO_EDIT, type PhotoEdit } from '../../shared/edit'
 import type { ShareInfo, StudioState } from '../../shared/studio'
 import { freeImages } from '../compose'
 import type { Logger } from '../logger'
@@ -22,6 +23,8 @@ export interface ShareDeps {
     subscribe(fn: (s: StudioState) => void): void
     filePath(kind: string, id: string): string | null
   }
+  /** the whole photo, edited like the print it is in (DEC-032) */
+  edited: (path: string, e: PhotoEdit, max: number) => Promise<Canvas>
   logger: Logger
   fetch?: typeof fetch
   /** wait after a failed upload; doubles up to a minute */
@@ -31,6 +34,9 @@ export interface ShareDeps {
 interface Picture {
   kind: 'job' | 'photo'
   id: string
+  /** names this version of the picture; an unedited photo keeps the short name it always had */
+  key: string
+  edit: PhotoEdit
 }
 interface Uploaded {
   s: string
@@ -43,7 +49,7 @@ interface Persisted {
   event: string
   /** makes file names unguessable */
   salt: string
-  /** pictures that are online, by "<kind>:<id>" */
+  /** pictures that are online, by Picture.key */
   files: Record<string, Uploaded>
   /** hash of the list that is online, by queue number */
   lists: Record<string, string>
@@ -115,9 +121,14 @@ export class Share {
     for (const j of this.d.studio.state.jobs) {
       if (!j.composed || j.status === 'cancelled' || this.s.hidden.includes(j.queue)) continue
       const list = out.get(j.queue) ?? []
-      list.push({ kind: 'job', id: j.id })
-      for (const id of j.photoIds) if (!list.some((p) => p.kind === 'photo' && p.id === id)) list.push({ kind: 'photo', id })
-      out.set(j.queue, list.filter((p) => !this.unreadable.has(`${p.kind}:${p.id}`)))
+      list.push({ kind: 'job', id: j.id, key: `job:${j.id}`, edit: NO_EDIT })
+      const edit = j.edit ?? NO_EDIT
+      const version = isEdited(edit) ? `:${edit.look}:${edit.smooth}:${edit.blemish}` : ''
+      for (const id of j.photoIds) {
+        const key = `photo:${id}${version}`
+        if (!list.some((p) => p.key === key)) list.push({ kind: 'photo', id, key, edit })
+      }
+      out.set(j.queue, list.filter((p) => !this.unreadable.has(p.key)))
     }
     // framed pictures first: guests wait for those
     for (const list of out.values()) list.sort((a, b) => Number(a.kind === 'photo') - Number(b.kind === 'photo'))
@@ -125,13 +136,13 @@ export class Share {
   }
 
   private listFor(queue: number, pictures: Picture[]) {
-    const online = (kind: Picture['kind']) => pictures.filter((p) => p.kind === kind).flatMap((p) => this.s.files[`${p.kind}:${p.id}`] ?? [])
+    const online = (kind: Picture['kind']) => pictures.filter((p) => p.kind === kind).flatMap((p) => this.s.files[p.key] ?? [])
     return {
       event: this.d.eventName,
       queue,
       prints: online('job'),
       photos: online('photo'),
-      complete: pictures.every((p) => this.s.files[`${p.kind}:${p.id}`])
+      complete: pictures.every((p) => this.s.files[p.key])
     }
   }
 
@@ -192,18 +203,22 @@ export class Share {
   }
 
   private async uploadPicture(p: Picture): Promise<void> {
-    const key = `${p.kind}:${p.id}`
+    const { key } = p
     if (this.s.files[key]) return
     let small: Awaited<ReturnType<typeof resized>>
     let large: Buffer
     try {
       const path = this.d.studio.filePath(p.kind, p.id)
       if (!path) throw new Error('not found')
-      const original = await readFile(path)
-      const img = await loadImage(original)
-      small = await resized(img, SMALL, 82)
       // the framed print goes up as it is; camera files are reduced (and lose their EXIF data such as location)
-      large = p.kind === 'job' ? original : (await resized(img, LARGE, 90)).bytes
+      if (p.kind === 'job') {
+        large = await readFile(path)
+        small = await resized(await loadImage(large), SMALL, 82)
+      } else {
+        const photo = await this.d.edited(path, p.edit, LARGE)
+        large = await photo.encode('jpeg', 90)
+        small = await resized(photo, SMALL, 82)
+      }
     } catch (e) {
       this.unreadable.add(key)
       this.d.logger.log('error', 'share.picture_unreadable', { picture: key, error: String(e) })
@@ -220,7 +235,7 @@ export class Share {
 
   /** Pictures no list shows any more (guest asked for removal, photos moved) are deleted, not just hidden. */
   private async removeUnused(): Promise<void> {
-    const used = new Set([...this.wanted().values()].flat().map((p) => `${p.kind}:${p.id}`))
+    const used = new Set([...this.wanted().values()].flat().map((p) => p.key))
     for (const [key, file] of Object.entries(this.s.files)) {
       if (used.has(key) || this.stopped) continue
       await this.request('DELETE', file.s)
@@ -282,7 +297,7 @@ export class Share {
 
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16)
 
-async function resized(img: Awaited<ReturnType<typeof loadImage>>, max: number, quality: number) {
+async function resized(img: Image | Canvas, max: number, quality: number) {
   const scale = Math.min(1, max / Math.max(img.width, img.height))
   const c = createCanvas(Math.max(1, Math.round(img.width * scale)), Math.max(1, Math.round(img.height * scale)))
   const ctx = c.getContext('2d')

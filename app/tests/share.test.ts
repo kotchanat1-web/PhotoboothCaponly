@@ -5,6 +5,7 @@ import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { validateConfig } from '../src/main/config'
 import { MemoryLogger } from '../src/main/logger'
+import type { PhotoEdit } from '../src/shared/edit'
 import { Share } from '../src/main/studio/share'
 import { qrGrid, renderSign } from '../src/main/studio/sign'
 import type { StudioJob, StudioState } from '../src/shared/studio'
@@ -27,6 +28,7 @@ async function start(jobs: StudioJob[], dir = mkdtempSync(join(tmpdir(), 'share-
   writeFileSync(join(dir, 'broken.jpg'), 'x')
   const online = new Map<string, Uint8Array>()
   const puts: string[] = []
+  const edits: PhotoEdit[] = []
   const net = { mode: 'ok' as 'ok' | 'offline' | '401' | '500' }
   const listeners: ((s: StudioState) => void)[] = []
   const state = { jobs } as StudioState
@@ -37,6 +39,13 @@ async function start(jobs: StudioJob[], dir = mkdtempSync(join(tmpdir(), 'share-
     eventName: 'งาน',
     stateFile: join(dir, 'share.json'),
     studio: { state, subscribe: (f) => void listeners.push(f), filePath: (_k, id) => (id === 'GONE' ? null : join(dir, id === 'BAD' ? 'broken.jpg' : 'pic.jpg')) },
+    edited: async (path, e, max) => {
+      const img = await loadImage(path)
+      edits.push(e)
+      const out = createCanvas(Math.min(max, img.width), img.height)
+      out.getContext('2d').drawImage(img, 0, 0)
+      return out
+    },
     logger,
     retryMs: 10,
     fetch: (async (url: string, init: RequestInit) => {
@@ -57,7 +66,7 @@ async function start(jobs: StudioJob[], dir = mkdtempSync(join(tmpdir(), 'share-
     const b = online.get(`q${q}.json`)
     return b ? (JSON.parse(new TextDecoder().decode(b)) as { complete: boolean; prints: { s: string; l: string }[]; photos: { s: string; l: string }[] }) : null
   }
-  return { dir, share, online, puts, net, state, logger, list, changed: () => listeners.forEach((f) => f(state)), idle: () => vi.waitFor(() => expect(share.info).toMatchObject({ pending: 0, error: null })) }
+  return { dir, share, online, puts, edits, net, state, logger, list, changed: () => listeners.forEach((f) => f(state)), idle: () => vi.waitFor(() => expect(share.info).toMatchObject({ pending: 0, error: null })) }
 }
 
 describe('guest page upload (DEC-023)', () => {
@@ -118,6 +127,20 @@ describe('guest page upload (DEC-023)', () => {
     expect(t.list(2)).not.toBeNull()
     t.share.setHidden(1, false)
     await vi.waitFor(() => expect(t.list(1)?.complete).toBe(true))
+  })
+
+  it('single photos are edited like their print (DEC-032); printed in two ways = both, and nothing old stays online', async () => {
+    const film = { look: 'film', smooth: 40, blemish: true }
+    const t = await start([job('J1', 1, ['P1', 'P2'], { edit: film }), job('J2', 1, ['P1'])])
+    t.share.wake()
+    await t.idle()
+    expect(t.edits).toEqual([film, film, { look: '', smooth: 0, blemish: false }])
+    const files = t.list(1)!.photos.map((p) => p.l)
+    expect(new Set(files).size).toBe(3)
+    t.state.jobs[0]!.status = 'cancelled'
+    t.changed()
+    await vi.waitFor(() => expect(t.list(1)!.photos.map((p) => p.l)).toEqual([files[2]]))
+    await vi.waitFor(() => expect(files.map((f) => t.online.has(f))).toEqual([false, false, true]))
   })
 
   it('a print moved to another queue disappears from the old number', async () => {
