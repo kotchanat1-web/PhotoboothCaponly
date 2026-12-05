@@ -75,6 +75,9 @@
       let timer = 0
       let tries = 0
       let shown = ''
+      // a booth link (#booth) is one customer's own page: no queue number to type or show (DEC-034)
+      const booth = location.hash === '#booth'
+      const whose = (queue) => (booth ? 'ของคุณ' : 'ของคิว ' + pad(queue))
 
       const pad = (n) => String(n).padStart(3, '0')
       const url = (id) => '/p/' + event + '/' + id
@@ -87,7 +90,7 @@
       async function load(queue) {
         if (!shown && !tries) {
           $('go').disabled = true
-          say('กำลังหารูปของคิว ' + pad(queue))
+          say('กำลังหารูป' + whose(queue))
         }
         const abort = new AbortController()
         const limit = setTimeout(() => abort.abort(), 15000)
@@ -106,10 +109,10 @@
         if (list) show(list)
         if (list && list.complete) return
         if (++tries >= MAX_TRIES) {
-          if (!shown) say('ยังไม่พบรูปของคิว ' + pad(queue) + ' สอบถามทีมงานที่จุดถ่ายรูป หรือกดดูรูปอีกครั้ง')
+          if (!shown) say('ยังไม่พบรูป' + whose(queue) + (booth ? ' เปิดลิงก์นี้ใหม่อีกครั้งภายหลัง' : ' สอบถามทีมงานที่จุดถ่ายรูป หรือกดดูรูปอีกครั้ง'))
           return
         }
-        if (!shown) say(problem || 'รูปของคิว ' + pad(queue) + ' ยังไม่ขึ้น ตรวจเลขคิวอีกครั้ง ถ้าเพิ่งถ่ายเสร็จ เปิดหน้านี้ไว้ รูปจะขึ้นเอง')
+        if (!shown) say(problem || 'รูป' + whose(queue) + (booth ? ' กำลังขึ้น เปิดหน้านี้ไว้ รูปจะแสดงเอง' : ' ยังไม่ขึ้น ตรวจเลขคิวอีกครั้ง ถ้าเพิ่งถ่ายเสร็จ เปิดหน้านี้ไว้ รูปจะขึ้นเอง'))
         // the random part spreads a crowd out
         timer = setTimeout(() => again(queue), WAIT_MS + Math.random() * 5000)
       }
@@ -128,7 +131,8 @@
         $('ask').hidden = true
         $('result').hidden = false
         $('event').textContent = list.event || ''
-        $('title').textContent = 'รูปของคิว ' + pad(list.queue)
+        $('title').textContent = 'รูป' + whose(list.queue)
+        $('again').hidden = booth
         fill($('prints'), list.prints, 'framed')
         fill($('photos'), list.photos, 'photo')
         $('photosTitle').hidden = !list.photos.length
@@ -157,7 +161,7 @@
             const b = document.createElement('button')
             b.type = 'button'
             b.textContent = 'บันทึกรูป'
-            b.onclick = () => save(b, p.l, 'queue' + pad(current) + '-' + kind + (i + 1) + '.jpg')
+            b.onclick = () => save(b, p.l, (booth ? 'photobooth' : 'queue' + pad(current)) + '-' + kind + (i + 1) + '.jpg')
             f.append(img, b)
             return f
           })
@@ -228,6 +232,11 @@
       if (!event) {
         $('form').hidden = true
         say('ลิงก์ไม่ครบ สแกน QR ที่จุดถ่ายรูปอีกครั้ง')
+      } else if (booth) {
+        $('form').hidden = true
+        $('ask').querySelector('p').hidden = true
+        current = 1
+        load(1)
       } else if (/^#\d{1,6}$/.test(location.hash)) {
         $('queue').value = location.hash.slice(1)
         start(location.hash)

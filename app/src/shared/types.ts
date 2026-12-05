@@ -62,6 +62,8 @@ export interface SessionView {
   copies: number
   /** CAM-5: retakes still allowed for the current shot */
   retakesLeft: number
+  /** DEC-034: this customer's own page with the pictures; null = no QR */
+  shareLink: string | null
 }
 
 export interface ErrorView {

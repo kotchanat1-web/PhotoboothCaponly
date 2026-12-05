@@ -34,7 +34,7 @@ export const t = {
   useThisPhoto: 'ใช้รูปนี้ ถ่ายต่อ',
   useThisPhotoLast: 'ใช้รูปนี้',
   done: 'เสร็จแล้ว! ขอบคุณที่ใช้บริการ',
-  scanToDownload: 'สแกนเพื่อดาวน์โหลดรูป (M3)',
+  scanToDownload: 'สแกนด้วยกล้องมือถือ เพื่อเก็บรูปทั้งหมด (ลิงก์อยู่ 30 วัน)',
   finish: 'เสร็จสิ้น',
   backToStartIn: 'กลับหน้าแรกใน',
   sec: 'วินาที',

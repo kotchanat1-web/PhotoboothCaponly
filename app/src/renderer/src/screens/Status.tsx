@@ -1,3 +1,4 @@
+import qrcode from 'qrcode-generator'
 import type { Snapshot } from '../../../shared/types'
 import { t } from '../strings'
 import { send, TimeoutBadge } from './common'
@@ -75,6 +76,14 @@ export function Printing({ s }: { s: Snapshot }) {
   )
 }
 
+/** QR code as a sharp, scalable picture; level M keeps the code small enough to read from across the booth. */
+function qrImage(link: string): string {
+  const qr = qrcode(0, 'M')
+  qr.addData(link)
+  qr.make()
+  return `data:image/svg+xml;utf8,${encodeURIComponent(qr.createSvgTag(4, 4))}`
+}
+
 export function ShowQR({ s }: { s: Snapshot }) {
   const sv = s.session
   return (
@@ -89,9 +98,12 @@ export function ShowQR({ s }: { s: Snapshot }) {
           </div>
         )}
         <div className="result-side">
-          <div className="qrbox">
-            <div className="mockqr">{t.scanToDownload}</div>
-          </div>
+          {sv?.shareLink && (
+            <div className="qrbox">
+              <img className="qr" src={qrImage(sv.shareLink)} alt={t.scanToDownload} />
+              <p className="qr-hint">{t.scanToDownload}</p>
+            </div>
+          )}
           <button className="big" onClick={() => send({ type: 'FINISH' })}>
             {t.finish}
           </button>

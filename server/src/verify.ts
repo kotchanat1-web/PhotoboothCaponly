@@ -17,6 +17,9 @@ export interface ChargeRow {
   cancel_requested_at: string | null
   claimed_at: string | null
   last_checked_at: string | null
+  fee_satang?: number | null
+  fee_vat_satang?: number | null
+  net_satang?: number | null
 }
 
 export type Judgement =

@@ -26,6 +26,8 @@ export interface MachineDeps {
   looks?: LookInfo[]
   /** IMG-3: compose captured photos into the template → JPEG at outPath */
   compose: (t: TemplateDef, photoPaths: string[], outPath: string, edit: PhotoEdit) => Promise<void>
+  /** DEC-034: puts the session's print and photos online; returns the customer's link (null = off) */
+  share?: { start(sessionDir: string, print: string, photos: string[], edit: PhotoEdit): string | null }
   /** URLs the UI uses to show files */
   urls: {
     capture: (sessionId: string, fileName: string) => string
@@ -259,7 +261,7 @@ export class BoothMachine {
     const rec = this.d.store.create(this.d.config.mode, new Date(this.now()))
     this.record = rec
     this.note('session.start', `camera=${cam.model ?? '?'} printer=${printer.model ?? '?'}`)
-    this.snap = { ...this.snap, session: { sessionId: rec.sessionId, templateId: null, shotsTotal: 0, shotIndex: 0, captures: [], printUrl: null, copies: 0, retakesLeft: 0 } }
+    this.snap = { ...this.snap, session: { sessionId: rec.sessionId, templateId: null, shotsTotal: 0, shotIndex: 0, captures: [], printUrl: null, copies: 0, retakesLeft: 0, shareLink: null } }
     void this.relay('sessionActive', true)
 
     if (this.d.config.mode === 'kiosk') this.enter('SelectPayment')
@@ -662,7 +664,13 @@ export class BoothMachine {
       const copies = this.copiesForSession()
       rec.print = { file: fileName, copies, status: 'pending' }
       this.note('compose.ok', `${fileName} in ${this.now() - started} ms`)
-      this.snap = { ...this.snap, session: { ...this.snap.session!, printUrl: this.d.urls.print(rec.sessionId, fileName), copies } }
+      let shareLink: string | null = null
+      try {
+        shareLink = this.d.share?.start(this.d.store.sessionDir(rec), fileName, t.photos.map((_, i) => rec.captures[i] ?? '').filter(Boolean), edit) ?? null
+      } catch (e) {
+        this.note('share.start_failed', String(e)) // the print still goes out; only the QR is missing
+      }
+      this.snap = { ...this.snap, session: { ...this.snap.session!, printUrl: this.d.urls.print(rec.sessionId, fileName), copies, shareLink } }
       this.enter('Print')
     } catch (e) {
       if (epoch !== this.epoch) return

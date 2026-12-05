@@ -15,6 +15,10 @@ export interface OmiseCharge {
   failure_code?: string | null
   failure_message?: string | null
   metadata?: Record<string, unknown> | null
+  /** Omise charge fee, its VAT, and what is left for the account — subunits like amount (charges-api) */
+  fee?: number | null
+  fee_vat?: number | null
+  net?: number | null
   source?: { type?: string; scannable_code?: { image?: { download_uri?: string } | null } | null } | null
 }
 

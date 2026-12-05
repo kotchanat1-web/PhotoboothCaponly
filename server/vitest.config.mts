@@ -13,7 +13,8 @@ export default defineConfig(async () => {
             TEST_MIGRATIONS: migrations,
             OMISE_API_BASE: 'https://omise.test',
             OMISE_SECRET_KEY: 'skey_test_unit',
-            OMISE_WEBHOOK_SECRET: btoa('unit-test-webhook-secret')
+            OMISE_WEBHOOK_SECRET: btoa('unit-test-webhook-secret'),
+            ADMIN_PASSWORD: 'unit-test-admin-pass'
           }
         }
       })

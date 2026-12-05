@@ -98,6 +98,8 @@ export interface BoothConfig {
     /** guest page (DEC-023): address of the gallery Worker + its UPLOAD_KEY; the key belongs in local.json only */
     share: { baseUrl: string; key: string }
   }
+  /** kiosk/event (DEC-034): each session's own page on the gallery Worker; empty baseUrl = studio.share, then off */
+  share: { baseUrl: string; key: string }
   paths: { sessionsDir: string; logsDir: string; templatesDir: string }
   logRetentionDays: number
 }
@@ -135,6 +137,9 @@ export function validateConfig(c: BoothConfig): string[] {
     if (s.share.baseUrl && !s.share.key) errors.push('studio.share.key must be set in local.json when studio.share.baseUrl is set')
     if (!(s.pollMs >= 200)) errors.push('studio.pollMs must be >= 200')
   }
+
+  if (c.share.baseUrl && !/^https?:\/\//.test(c.share.baseUrl)) errors.push('share.baseUrl must start with https://')
+  if (c.share.baseUrl && !c.share.key) errors.push('share.key must be set in local.json when share.baseUrl is set')
 
   const qtys = Object.keys(c.prices)
   if (qtys.length === 0) errors.push('prices must have at least one entry')

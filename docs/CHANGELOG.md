@@ -2,6 +2,15 @@
 
 > รายการใหม่อยู่บนสุด (RULES หัวข้อ 11)
 
+### CHG-029 | 2026-12-05 | QR รับรูปเฉพาะรอบของตู้ + รายงานยอดขายรายเดือน (0.8.0)
+- คำขอ: "แล้ว QR code ตอนจบหละ ระบบ ดูย้อน … รวมย้อนหลังหักค่าธรรมเนียม ทำบัญชีประจำเดือนได้"
+- อ้างอิง: DEC-034, SHR-2, ADM-2
+- ไฟล์ที่สร้างใหม่: `app/src/main/boothShare.ts`, `app/tests/boothShare.test.ts`, `server/src/admin.ts`, `server/src/adminPage.ts`, `server/migrations/0003_fees.sql`, `server/test/admin.test.ts`
+- ไฟล์ที่แก้: `machine.ts`, `index.ts`, `config.ts` + `default.json` (`share`), `shared/types.ts` (`shareLink`), `Status.tsx` (QR จริง), `strings.ts`, `styles.css`, `gallery/public/index.html` (โหมด `#booth`), `server/src/index.ts` (เก็บค่าธรรมเนียม, cron `fillFees`, `/admin`), `omise.ts`, `verify.ts`, `env.ts`, `server/vitest.config.mts`, `package.json` (0.8.0), docs
+- ทดสอบ: ตู้ 272/272 ✅ (+5), server 35/35 ✅ (+4), `tsc` ✅ ทั้งสอง; โปรแกรมที่แพ็กแล้ว + เว็บรับรูปจำลอง: จบรอบแล้วขึ้น QR จริง รูปพิมพ์ขึ้นเว็บ ✅; หน้า `#booth` บนมือถือจำลอง: ไม่ถามเลขคิว แสดงรูป ปุ่มบันทึก ✅; หน้ารายงานกับข้อมูลจำลอง: ยอดรวม ค่าธรรมเนียม สุทธิ รายวัน แจ้งเตือนรายการต้องคืนเงิน ✅
+- ⏳ ยังไม่ได้ทดสอบ: deploy จริง (เว็บรับรูป + server + migration 0002/0003 + ADMIN_PASSWORD), สแกน QR ด้วยมือถือจริง, ค่าธรรมเนียมจาก Omise จริง (ทดสอบกับ Omise จำลอง), เปิด CSV ใน Excel จริง
+- อนุมัติโดย: User
+
 ### CHG-028 | 2026-12-05 | เชื่อม Omise (test mode) กับระบบจ่ายเงินจริง
 - คำขอ: "ทำระบบ QR code scan" → "แสกนจ่ายค่าบริการ" → "สมัคร Omise" → "สมัครแล้วทำให้เลย"
 - อ้างอิง: DEC-018, DEC-019, PAY-2

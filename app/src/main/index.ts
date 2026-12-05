@@ -21,6 +21,7 @@ import { createSwitches } from './drivers/relay/switches'
 import { FileLogger } from './logger'
 import { composeLargePhotos } from './compose'
 import { PhotoEditor } from './edit/editor'
+import { BoothShare } from './boothShare'
 import { FaceFinder } from './edit/faces'
 import { loadLooks } from './edit/looks'
 import { BoothMachine } from './machine'
@@ -151,6 +152,13 @@ function createMachine(payment: PaymentProvider): BoothMachine {
     templates: loaded.templates,
     looks: editor.looks.filter((l) => config.edit.looks.includes(l.id)),
     compose: (t, photos, out, edit) => composeLargePhotos(t, photos, out, editor.forPrint(edit)),
+    share: new BoothShare({
+      // a PC that already has the guest page for events uses it for the booth too
+      ...(config.share.baseUrl ? config.share : config.studio.share),
+      sessionsDir,
+      edited: (path, e, max) => editor.photo(path, e, max),
+      logger
+    }),
     urls: {
       capture: (sessionId, file) => `booth://capture/${sessionId}/${file}`,
       print: (sessionId, file) => `booth://print/${sessionId}/${file}`,

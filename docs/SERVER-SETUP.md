@@ -72,6 +72,12 @@ npx wrangler dev --local --port 8787 --test-scheduled
 9. ทดสอบ: ตู้ → เลือก 1 ใบ → QR ขึ้น → Omise dashboard (test) → Charges → charge ล่าสุด → Actions → **Mark as paid** (ภายใน 2 นาที ก่อน QR หมดอายุ) → ตู้ต้องไปหน้าเลือกกรอบ
 10. ใช้จริง: เปลี่ยนข้อ 6–7 เป็น live key / live webhook
 
+## รายงานยอดขาย (DEC-034)
+- ตั้งรหัสผ่านครั้งเดียว (User พิมพ์เอง ยาวอย่างน้อย 12 ตัว): `npx.cmd wrangler secret put ADMIN_PASSWORD`
+- เปิด `https://photobooth-payments.photobooth-payments.workers.dev/admin` → เบราว์เซอร์ถามชื่อและรหัส (ชื่ออะไรก็ได้)
+- เลือกเดือน → ยอดที่ลูกค้าจ่าย ค่าธรรมเนียม Omise + VAT ยอดสุทธิ รายวัน แยกตู้ ทุกรายการ → **ดาวน์โหลดไฟล์ Excel (CSV)**
+- ค่าธรรมเนียมเป็นตัวเลขจริงจาก Omise ต่อรายการ; ถ้ายังไม่มี cron ดึงให้ทุกนาที; เวลาไทย
+
 ## ราคา
 แก้บน server (ไม่ต้อง deploy ใหม่) แล้วแก้ `prices` ใน config ของตู้ให้ตรงกัน (ตู้แสดงราคาจาก config ของตัวเอง; ถ้าไม่ตรง server จะไม่สร้าง QR):
 ```

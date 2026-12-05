@@ -73,6 +73,7 @@
     "digicamExe": "C:/Program Files (x86)/digiCamControl/CameraControl.exe",
     "share": { "baseUrl": "", "key": "" }
   },
+  "share": { "baseUrl": "", "key": "" },
   "paths": { "sessionsDir": "", "logsDir": "", "templatesDir": "" },
   "logRetentionDays": 30
 }

@@ -1,5 +1,6 @@
 // Photobooth payment verification server (DEC-018, DEC-019).
 // The booth never decides that money arrived: only this server does, after checking the charge with Omise.
+import { admin } from './admin'
 import { findSilentBooths, queueAlert, receiveStatus, sendAlerts } from './alerts'
 import type { AppEnv } from './env'
 import { Omise, OmiseApiError, type OmiseCharge } from './omise'
@@ -75,12 +76,13 @@ async function refreshFromOmise(env: AppEnv, row: ChargeRow, why: string, fetche
   }
   const failure = j.status === 'successful' ? null : j.reason
   const paidAt = j.status === 'successful' ? j.paidAt : null
+  const fees = j.status === 'successful' ? feesOf(oc) : null
   // guarded update: only a non-final row can change (two webhooks racing → one wins, same result)
   const res = await env.DB.prepare(
-    `UPDATE charges SET status = ?, failure = ?, paid_at = ?, last_checked_at = ?
+    `UPDATE charges SET status = ?, failure = ?, paid_at = ?, last_checked_at = ?, fee_satang = ?, fee_vat_satang = ?, net_satang = ?
      WHERE id = ? AND status IN ('creating', 'pending')`
   )
-    .bind(j.status, failure, paidAt, checked, row.id)
+    .bind(j.status, failure, paidAt, checked, fees?.fee ?? null, fees?.vat ?? null, fees?.net ?? null, row.id)
     .run()
   if (res.meta.changes === 0) return (await getCharge(env, row.id)) ?? row
   await audit(env, `charge.${j.status}`, { boothId: row.booth_id, chargeId: row.id, detail: { why, omise: oc.id, omiseStatus: oc.status, amount: oc.amount, failure } })
@@ -92,6 +94,35 @@ async function refreshFromOmise(env: AppEnv, row: ChargeRow, why: string, fetche
   }
   await notifyBooth(env, row.booth_id, row.id, j.status)
   return { ...row, status: j.status, failure, paid_at: paidAt, last_checked_at: checked }
+}
+
+/** Omise's own numbers for a paid charge; null until Omise has them (the cron asks again). */
+function feesOf(oc: OmiseCharge): { fee: number; vat: number; net: number } | null {
+  const ok = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0
+  return ok(oc.fee) && ok(oc.fee_vat) && ok(oc.net) ? { fee: oc.fee, vat: oc.fee_vat, net: oc.net } : null
+}
+
+/** Cron: paid charges whose fee is not known yet (Omise had not settled it, or paid before DEC-034). */
+export async function fillFees(env: AppEnv, limit = 20): Promise<number> {
+  const client = omise(env)
+  if (!client) return 0
+  const { results } = await env.DB.prepare(
+    `SELECT id, omise_charge_id FROM charges WHERE status = 'successful' AND fee_satang IS NULL AND omise_charge_id IS NOT NULL ORDER BY paid_at DESC LIMIT ?`
+  )
+    .bind(limit)
+    .all<{ id: string; omise_charge_id: string }>()
+  let filled = 0
+  for (const r of results) {
+    try {
+      const f = feesOf(await client.getCharge(r.omise_charge_id))
+      if (!f) continue
+      await env.DB.prepare('UPDATE charges SET fee_satang = ?, fee_vat_satang = ?, net_satang = ? WHERE id = ?').bind(f.fee, f.vat, f.net, r.id).run()
+      filled++
+    } catch {
+      return filled // Omise unreachable: next minute
+    }
+  }
+  return filled
 }
 
 function publicCharge(r: ChargeRow) {
@@ -301,6 +332,7 @@ export default {
     const path = url.pathname
     try {
       if (req.method === 'POST' && path === '/webhooks/omise') return await webhook(req, env)
+      if (path === '/admin' || path.startsWith('/admin/')) return await admin(req, env, path)
 
       if (!path.startsWith('/v1/')) return fail(404, 'not_found')
       const booth = await authBooth(req, env)
@@ -343,6 +375,7 @@ export default {
         // money first; a failure there must not silence the alarms
         try {
           await reconcile(env)
+          await fillFees(env)
         } finally {
           await findSilentBooths(env)
           await sendAlerts(env)

@@ -17,4 +17,6 @@ export interface AppEnv {
   LINE_TOKEN?: string
   /** secret — LINE user id or group id that gets the messages */
   LINE_TO?: string
+  /** secret — password of the sales report /admin (DEC-034); without it the report is closed */
+  ADMIN_PASSWORD?: string
 }
