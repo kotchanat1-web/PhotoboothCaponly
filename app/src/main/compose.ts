@@ -49,8 +49,9 @@ function drawInBox(
   ctx.restore()
 }
 
-/** Render a template with the given photos (index 0 = PhotoNumber 1). Returns the canvas. */
-export async function renderTemplate(t: TemplateDef, photos: PhotoSource[]) {
+/** Render a template with the given photos (index 0 = PhotoNumber 1). Returns the canvas.
+ * `images` keeps the frame's own pictures open between calls (a video draws the same template many times). */
+export async function renderTemplate(t: TemplateDef, photos: PhotoSource[], images?: Map<string, Image>) {
   if (photos.length < t.photos.length) throw new Error(`template ${t.id} needs ${t.photos.length} photos, got ${photos.length}`)
   const canvas = createCanvas(t.width, t.height)
   const ctx = canvas.getContext('2d')
@@ -74,7 +75,11 @@ export async function renderTemplate(t: TemplateDef, photos: PhotoSource[]) {
         }
       })
     } else {
-      const img = await loadImage(el.path)
+      let img = images?.get(el.path)
+      if (!img) {
+        img = await loadImage(el.path)
+        images?.set(el.path, img)
+      }
       drawInBox(ctx, el, el.rotation, el.opacity, (w, h) => {
         // KeepAspect=True → fit inside the box *(inferred)*; False → stretch to the box
         const r = el.keepAspect ? containRect(img.width, img.height, w, h) : { x: 0, y: 0, w, h }

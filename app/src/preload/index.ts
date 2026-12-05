@@ -57,6 +57,8 @@ const api = {
     return () => ipcRenderer.removeListener('booth:snapshot', fn)
   },
   send: (ev: UiEvent): void => ipcRenderer.send('booth:event', ev),
+  /** DEC-035: the live view recorded during the countdown before shot `shot` */
+  saveClip: (shot: number, data: ArrayBuffer): Promise<void> => ipcRenderer.invoke('booth:clip', shot, data),
   handleRpc: (method: RpcMethod, h: RpcHandler): void => {
     handlers.set(method, h)
   }

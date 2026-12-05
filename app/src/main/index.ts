@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell, systemPreferences } from 'electron'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
-import { join, resolve, sep } from 'node:path'
+import { basename, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { formatQueue, type EventSwitch, type ExposureKey, type PrintSize, type StudioCommand, type StudioState, type SwitchAction } from '../shared/studio'
 import { parseEdit } from '../shared/edit'
@@ -25,6 +25,7 @@ import { BoothShare } from './boothShare'
 import { FaceFinder } from './edit/faces'
 import { loadLooks } from './edit/looks'
 import { BoothMachine } from './machine'
+import { makeMotion } from './motion'
 import { Reporter, WatchedLogger } from './reporter'
 import { RendererRpc } from './rpc'
 import { FileSessionStore } from './session'
@@ -157,6 +158,7 @@ function createMachine(payment: PaymentProvider): BoothMachine {
       ...(config.share.baseUrl ? config.share : config.studio.share),
       sessionsDir,
       edited: (path, e, max) => editor.photo(path, e, max),
+      motion: config.motion.enabled ? motionOf : undefined,
       logger
     }),
     urls: {
@@ -164,6 +166,28 @@ function createMachine(payment: PaymentProvider): BoothMachine {
       print: (sessionId, file) => `booth://print/${sessionId}/${file}`,
       preview: (id) => `booth://template/${encodeURIComponent(id)}/preview.png`
     }
+  })
+}
+
+/** DEC-035: ffmpeg set in config, else the one shipped with the program, else the one on PATH */
+function ffmpegExe(): string {
+  if (config.motion.ffmpegExe) return config.motion.ffmpegExe
+  const shipped = app.isPackaged ? join(process.resourcesPath, 'ffmpeg', 'ffmpeg.exe') : join(app.getAppPath(), 'vendor', 'ffmpeg', 'ffmpeg.exe')
+  return existsSync(shipped) ? shipped : 'ffmpeg'
+}
+
+/** DEC-035: the countdown clips (clips/NN.webm, written by booth:clip) → frame video + short loop */
+async function motionOf(dir: string, s: { template: string; photos: string[]; edit: { look: string } }) {
+  const t = loaded.templates.find((x) => x.id === s.template)
+  if (!t) return []
+  return makeMotion({
+    ffmpeg: ffmpegExe(),
+    template: t,
+    clips: t.photos.map((_, i) => join(dir, 'clips', `${String(i + 1).padStart(2, '0')}.webm`)),
+    stills: t.photos.map((_, i) => join(dir, 'captures', s.photos[i] ?? '')),
+    look: editor.look(s.edit.look),
+    dir,
+    base: basename(dir)
   })
 }
 
@@ -415,6 +439,18 @@ async function main(): Promise<void> {
   machine.subscribe(push)
   ipcMain.handle('booth:get-snapshot', () => machine.snapshot)
   ipcMain.on('booth:event', (_e, ev: UiEvent) => machine.dispatch(ev))
+  // DEC-035: the live view of one countdown; a retake writes the same file again
+  ipcMain.handle('booth:clip', async (_e, shot: unknown, data: unknown) => {
+    const dir = machine.sessionDir
+    if (!config.motion.enabled || !dir || !Number.isInteger(shot) || (shot as number) < 1 || (shot as number) > 20) return
+    if (!(data instanceof ArrayBuffer) || data.byteLength > 50 * 1024 * 1024) return
+    try {
+      mkdirSync(join(dir, 'clips'), { recursive: true })
+      await writeFile(join(dir, 'clips', `${String(shot).padStart(2, '0')}.webm`), Buffer.from(data))
+    } catch (e) {
+      logger.log('warn', 'capture.clip_save_failed', { shot, error: String(e) })
+    }
+  })
 
   await load()
   if (cameraProgram) {

@@ -40,6 +40,31 @@ describe('guest', () => {
   })
 })
 
+describe('DEC-035: moving pictures', () => {
+  const MP4 = new Uint8Array([0, 0, 0, 24, ...new TextEncoder().encode('ftypisom'), ...Array.from({ length: 90 }, (_, i) => i)])
+  const VID = `${'b2'.repeat(12)}.mp4`
+  const ranged = (range: string) => worker.fetch(new Request(`https://g.test/p/${EVENT}/${VID}`, { headers: { Range: range } }), E)
+  it('takes an mp4 and plays it in parts, as iPhones ask', async () => {
+    expect((await put(VID, MP4)).status).toBe(200)
+    const whole = await call(`/p/${EVENT}/${VID}`)
+    expect(whole.headers.get('Content-Type')).toBe('video/mp4')
+    expect(whole.headers.get('Accept-Ranges')).toBe('bytes')
+    expect(new Uint8Array(await whole.arrayBuffer())).toEqual(MP4)
+    const part = await ranged('bytes=0-1')
+    expect(part.status).toBe(206)
+    expect(part.headers.get('Content-Range')).toBe(`bytes 0-1/${MP4.length}`)
+    expect(new Uint8Array(await part.arrayBuffer())).toEqual(MP4.subarray(0, 2))
+    const end = await ranged('bytes=-4')
+    expect(end.headers.get('Content-Range')).toBe(`bytes ${MP4.length - 4}-${MP4.length - 1}/${MP4.length}`)
+    expect(new Uint8Array(await end.arrayBuffer())).toEqual(MP4.subarray(-4))
+    const rest = await ranged('bytes=100-')
+    expect(rest.headers.get('Content-Range')).toBe(`bytes 100-${MP4.length - 1}/${MP4.length}`)
+  })
+  it('refuses a file that is not an mp4', async () => {
+    expect((await put(VID, JPEG)).status).toBe(400)
+  })
+})
+
 describe('event PC', () => {
   it('removes a queue on request of a guest', async () => {
     await put('q1.json', '{}')

@@ -1,6 +1,7 @@
 // Guests open /<event code>, type their queue number and get that group's photos (DEC-021, DEC-023).
 // R2 layout: <event code>/q<number>.json = list of the group's pictures, <event code>/<24 hex>.jpg = picture.
 // The event PC is the only writer (UPLOAD_KEY). There is no database: one queue = one small file.
+// DEC-035: a booth session also has <24 hex>.mp4 (moving pictures), served in parts (Range) — iPhones ask that way.
 
 export interface Env {
   PHOTOS: R2Bucket
@@ -10,9 +11,10 @@ export interface Env {
 
 const EVENT = '[a-z0-9]{12}'
 const API_QUEUE = new RegExp(`^/api/(${EVENT})/(\\d{1,6})$`)
-const API_FILE = new RegExp(`^/api/upload/(${EVENT})/([0-9a-f]{24}\\.jpg|q[1-9]\\d{0,5}\\.json)$`)
-const PICTURE = new RegExp(`^/p/(${EVENT})/([0-9a-f]{24}\\.jpg)$`)
+const API_FILE = new RegExp(`^/api/upload/(${EVENT})/([0-9a-f]{24}\\.(?:jpg|mp4)|q[1-9]\\d{0,5}\\.json)$`)
+const PICTURE = new RegExp(`^/p/(${EVENT})/([0-9a-f]{24}\\.(?:jpg|mp4))$`)
 const MAX_JPEG = 25 * 1024 * 1024
+const MAX_VIDEO = 60 * 1024 * 1024
 const MAX_JSON = 64 * 1024
 
 const json = (data: unknown, status = 200) =>
@@ -37,18 +39,31 @@ export default {
 
     const p = PICTURE.exec(pathname)
     if (p) {
-      const obj = await env.PHOTOS.get(`${p[1]}/${p[2]}`)
+      const video = p[2]!.endsWith('.mp4')
+      const ranged = video && req.headers.has('Range')
+      let obj: R2ObjectBody | null
+      try {
+        obj = await env.PHOTOS.get(`${p[1]}/${p[2]}`, ranged ? { range: req.headers } : undefined)
+      } catch {
+        return new Response(null, { status: 416 })
+      }
       if (!obj) return json({ error: 'not_found' }, 404)
-      return new Response(obj.body, {
-        headers: {
-          'Content-Type': 'image/jpeg',
-          // a picture never changes under its name; "private" keeps shared caches from holding faces after a removal
-          'Cache-Control': 'private, max-age=86400, immutable',
-          'Content-Length': String(obj.size),
-          'X-Content-Type-Options': 'nosniff',
-          'X-Robots-Tag': 'noindex'
-        }
-      })
+      const headers: Record<string, string> = {
+        'Content-Type': video ? 'video/mp4' : 'image/jpeg',
+        // a picture never changes under its name; "private" keeps shared caches from holding faces after a removal
+        'Cache-Control': 'private, max-age=86400, immutable',
+        'Content-Length': String(obj.size),
+        'X-Content-Type-Options': 'nosniff',
+        'X-Robots-Tag': 'noindex'
+      }
+      if (video) headers['Accept-Ranges'] = 'bytes'
+      const r = ranged ? (obj.range as { offset?: number; length?: number; suffix?: number } | undefined) : undefined
+      if (!r) return new Response(req.method === 'HEAD' ? null : obj.body, { headers })
+      const length = r.suffix !== undefined ? Math.min(r.suffix, obj.size) : (r.length ?? obj.size - (r.offset ?? 0))
+      const offset = r.suffix !== undefined ? obj.size - length : (r.offset ?? 0)
+      headers['Content-Length'] = String(length)
+      headers['Content-Range'] = `bytes ${offset}-${offset + length - 1}/${obj.size}`
+      return new Response(req.method === 'HEAD' ? null : obj.body, { status: 206, headers })
     }
     return json({ error: 'not_found' }, 404)
   }
@@ -66,10 +81,14 @@ async function upload(req: Request, env: Env, event: string, name: string): Prom
   if (req.method !== 'PUT') return json({ error: 'method_not_allowed' }, 405)
 
   const isJson = name.endsWith('.json')
-  if (Number(req.headers.get('Content-Length') ?? 0) > (isJson ? MAX_JSON : MAX_JPEG)) return json({ error: 'too_large' }, 413)
+  const isVideo = name.endsWith('.mp4')
+  const max = isJson ? MAX_JSON : isVideo ? MAX_VIDEO : MAX_JPEG
+  if (Number(req.headers.get('Content-Length') ?? 0) > max) return json({ error: 'too_large' }, 413)
   const body = new Uint8Array(await req.arrayBuffer())
-  if (body.length > (isJson ? MAX_JSON : MAX_JPEG)) return json({ error: 'too_large' }, 413)
-  if (!isJson && !(body[0] === 0xff && body[1] === 0xd8)) return json({ error: 'not_a_jpeg' }, 400)
+  if (body.length > max) return json({ error: 'too_large' }, 413)
+  // an mp4 starts with its "ftyp" box
+  if (isVideo && new TextDecoder().decode(body.subarray(4, 8)) !== 'ftyp') return json({ error: 'not_a_video' }, 400)
+  if (!isJson && !isVideo && !(body[0] === 0xff && body[1] === 0xd8)) return json({ error: 'not_a_jpeg' }, 400)
   if (isJson) {
     try {
       JSON.parse(new TextDecoder().decode(body))
@@ -77,7 +96,7 @@ async function upload(req: Request, env: Env, event: string, name: string): Prom
       return json({ error: 'bad_json' }, 400)
     }
   }
-  await env.PHOTOS.put(path, body, { httpMetadata: { contentType: isJson ? 'application/json' : 'image/jpeg' } })
+  await env.PHOTOS.put(path, body, { httpMetadata: { contentType: isJson ? 'application/json' : isVideo ? 'video/mp4' : 'image/jpeg' } })
   return json({ ok: true })
 }
 

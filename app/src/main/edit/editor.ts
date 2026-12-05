@@ -21,6 +21,11 @@ export class PhotoEditor {
   }
 
   /** For composeLargePhotos: edits each photo at print size, after it was cut to its place in the frame. */
+  /** DEC-035: the colour table alone, for video frames (no face retouching there) */
+  look(id: string): Look | undefined {
+    return this.all.find((l) => l.id === id)
+  }
+
   forPrint(e: PhotoEdit): SlotEdit | undefined {
     if (!isEdited(e)) return undefined
     return async (slot, path, whole) => this.apply(slot, e, await this.key(path), path, whole)

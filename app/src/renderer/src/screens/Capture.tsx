@@ -1,5 +1,6 @@
 import type { Snapshot } from '../../../shared/types'
-import { LiveView } from '../liveview'
+import { useEffect } from 'react'
+import { LiveView, startClip } from '../liveview'
 import { t } from '../strings'
 import { send, useRemaining } from './common'
 
@@ -21,6 +22,16 @@ export function CaptureStage({ s }: { s: Snapshot }) {
   const sv = s.session!
   const r = useRemaining(s.deadline)
   const last = sv.captures[sv.shotIndex - 1]
+  // DEC-035: the countdown is recorded for the moving pictures; it ends when the shutter goes (a retake records again)
+  const counting = s.state === 'Countdown'
+  const shot = sv.shotIndex
+  useEffect(() => {
+    if (!counting) return
+    const stop = startClip()
+    return () => {
+      void stop().then((clip) => clip && window.booth.saveClip(shot, clip))
+    }
+  }, [counting, shot])
   return (
     <div className="capture">
       <LiveView cfg={s.liveView} />

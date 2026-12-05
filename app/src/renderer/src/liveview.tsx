@@ -132,6 +132,44 @@ export async function probeWebcam(): Promise<{ ready: boolean; model?: string; e
 // ---------------------------------------------------------------------------------------------
 
 let activeGrabber: (() => Promise<ArrayBuffer>) | null = null
+/** the live view on screen, for recording (DEC-035) */
+let activeCanvas: HTMLCanvasElement | null = null
+
+/**
+ * DEC-035: record what the live view shows (rotated, not mirrored — like the photo) until the returned function is
+ * called; it answers with the webm, or null when this computer cannot record. Every camera source draws into the
+ * same canvas, so this works for the webcam, the DSLR live view and the mock alike.
+ */
+export function startClip(): () => Promise<ArrayBuffer | null> {
+  const canvas = activeCanvas
+  if (!canvas || typeof MediaRecorder === 'undefined') return async () => null
+  let rec: MediaRecorder
+  let stream: MediaStream
+  const chunks: Blob[] = []
+  try {
+    stream = canvas.captureStream(30)
+    const mimeType = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t))
+    rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 })
+    rec.ondataavailable = (e) => {
+      if (e.data.size) chunks.push(e.data)
+    }
+    rec.start(500)
+  } catch (e) {
+    console.warn('clip recording failed', e)
+    return async () => null
+  }
+  return () =>
+    new Promise((resolve) => {
+      const done = () => {
+        stream.getTracks().forEach((t) => t.stop())
+        if (!chunks.length) return resolve(null)
+        new Blob(chunks, { type: 'video/webm' }).arrayBuffer().then(resolve, () => resolve(null))
+      }
+      if (rec.state === 'inactive') return done()
+      rec.onstop = done
+      rec.stop()
+    })
+}
 
 const FRAME_WAIT_MS = 3000
 const REOPEN_MS = 2000
@@ -194,6 +232,7 @@ export function LiveView({ cfg }: { cfg: LiveViewConfig }) {
     let timer: ReturnType<typeof setTimeout> | undefined
     let stopped = false
     const canvas = canvasRef.current!
+    activeCanvas = canvas
 
     if (cfg.source === 'mock') {
       canvas.width = MOCK_W
@@ -255,6 +294,7 @@ export function LiveView({ cfg }: { cfg: LiveViewConfig }) {
       cancelAnimationFrame(raf)
       clearTimeout(timer)
       activeGrabber = null
+      if (activeCanvas === canvas) activeCanvas = null
     }
   }, [cfg.source])
 

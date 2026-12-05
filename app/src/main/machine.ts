@@ -27,7 +27,7 @@ export interface MachineDeps {
   /** IMG-3: compose captured photos into the template → JPEG at outPath */
   compose: (t: TemplateDef, photoPaths: string[], outPath: string, edit: PhotoEdit) => Promise<void>
   /** DEC-034: puts the session's print and photos online; returns the customer's link (null = off) */
-  share?: { start(sessionDir: string, print: string, photos: string[], edit: PhotoEdit): string | null }
+  share?: { start(sessionDir: string, print: string, photos: string[], edit: PhotoEdit, template: string): string | null }
   /** URLs the UI uses to show files */
   urls: {
     capture: (sessionId: string, fileName: string) => string
@@ -133,6 +133,11 @@ export class BoothMachine {
     } catch (e) {
       this.d.logger.log('warn', 'payment.unclaimed_check_failed', { error: String(e) })
     }
+  }
+
+  /** DEC-035: where the countdown clips of the session on screen go; null between customers */
+  get sessionDir(): string | null {
+    return this.record ? this.d.store.sessionDir(this.record) : null
   }
 
   dispatch(ev: UiEvent): void {
@@ -666,7 +671,7 @@ export class BoothMachine {
       this.note('compose.ok', `${fileName} in ${this.now() - started} ms`)
       let shareLink: string | null = null
       try {
-        shareLink = this.d.share?.start(this.d.store.sessionDir(rec), fileName, t.photos.map((_, i) => rec.captures[i] ?? '').filter(Boolean), edit) ?? null
+        shareLink = this.d.share?.start(this.d.store.sessionDir(rec), fileName, t.photos.map((_, i) => rec.captures[i] ?? '').filter(Boolean), edit, t.id) ?? null
       } catch (e) {
         this.note('share.start_failed', String(e)) // the print still goes out; only the QR is missing
       }

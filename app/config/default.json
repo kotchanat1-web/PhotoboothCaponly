@@ -74,6 +74,7 @@
     "share": { "baseUrl": "", "key": "" }
   },
   "share": { "baseUrl": "", "key": "" },
+  "motion": { "enabled": true, "ffmpegExe": "" },
   "paths": { "sessionsDir": "", "logsDir": "", "templatesDir": "" },
   "logRetentionDays": 30
 }

@@ -100,6 +100,8 @@ export interface BoothConfig {
   }
   /** kiosk/event (DEC-034): each session's own page on the gallery Worker; empty baseUrl = studio.share, then off */
   share: { baseUrl: string; key: string }
+  /** DEC-035: moving picture of each kiosk session (print frame video + short loop) made with ffmpeg */
+  motion: { enabled: boolean; /** "" = bundled resources/ffmpeg/ffmpeg.exe, then ffmpeg on PATH */ ffmpegExe: string }
   paths: { sessionsDir: string; logsDir: string; templatesDir: string }
   logRetentionDays: number
 }

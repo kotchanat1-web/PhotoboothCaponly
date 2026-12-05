@@ -26,12 +26,13 @@ async function setup() {
   writeFileSync(join(dir, 'print4x6.jpg'), jpeg)
   writeFileSync(join(dir, 'captures', '01.jpg'), jpeg)
   writeFileSync(join(dir, 'captures', '02.jpg'), jpeg)
-  const net = { mode: 'ok' as 'ok' | 'offline' }
+  const net = { mode: 'ok' as 'ok' | 'offline' | 'old' }
   const online = new Map<string, Uint8Array>()
   const edits: PhotoEdit[] = []
   const logger = new MemoryLogger()
-  const make = () =>
+  const make = (motion?: ConstructorParameters<typeof BoothShare>[0]['motion']) =>
     new BoothShare({
+      motion,
       baseUrl: 'https://g.test/',
       key: 'secret',
       sessionsDir: root,
@@ -46,6 +47,7 @@ async function setup() {
       },
       fetch: (async (url: string, init: RequestInit) => {
         if (net.mode === 'offline') throw new TypeError('fetch failed')
+        if (net.mode === 'old' && url.endsWith('.mp4')) return new Response('{}', { status: 405 })
         expect(new Headers(init.headers).get('Authorization')).toBe('Bearer secret')
         online.set(url.replace('https://g.test/api/upload/', ''), init.body as Uint8Array)
         return new Response('{}')
@@ -96,6 +98,51 @@ describe('DEC-034: each booth session gets its own page', () => {
     const code = link.split('/').pop()!.slice(0, 12)
     await vi.waitFor(() => expect(t.page(code)?.complete).toBe(true))
     expect(t.page(code).photos).toHaveLength(1)
+  })
+
+  it('DEC-035: the moving pictures go up after the print, each with a poster picture', async () => {
+    const t = await setup()
+    const asked: unknown[] = []
+    const share = t.make(async (dir, s) => {
+      asked.push(s)
+      writeFileSync(join(dir, 'v.mp4'), 'video')
+      writeFileSync(join(dir, 'v.jpg'), await createCanvas(30, 45).encode('jpeg', 80))
+      return [{ kind: 'video', file: 'v.mp4', poster: 'v.jpg', w: 1080, h: 1620 }]
+    })
+    const code = share.start(t.dir, 'print4x6.jpg', ['01.jpg'], EDIT, 'tpl')!.split('/').pop()!.slice(0, 12)
+    await vi.waitFor(() => expect(t.page(code)?.complete).toBe(true))
+    expect(asked).toEqual([{ template: 'tpl', photos: ['01.jpg'], edit: EDIT }])
+    const [video] = t.page(code).videos
+    expect(video).toMatchObject({ kind: 'video', w: 1080, h: 1620 })
+    expect(video.l).toMatch(/^[0-9a-f]{24}\.mp4$/)
+    expect(new TextDecoder().decode(t.online.get(`${code}/${video.l}`))).toBe('video')
+    expect(video.s).toMatch(/^[0-9a-f]{24}\.jpg$/)
+  })
+
+  it('DEC-035: a gallery that does not take videos yet still gets the photos', async () => {
+    const t = await setup()
+    t.net.mode = 'old'
+    const share = t.make(async (dir) => {
+      writeFileSync(join(dir, 'v.mp4'), 'video')
+      writeFileSync(join(dir, 'v.jpg'), await createCanvas(30, 45).encode('jpeg', 80))
+      return [{ kind: 'gif', file: 'v.mp4', poster: 'v.jpg', w: 720, h: 1080 }]
+    })
+    const code = share.start(t.dir, 'print4x6.jpg', ['01.jpg'], EDIT, 'tpl')!.split('/').pop()!.slice(0, 12)
+    await vi.waitFor(() => expect(t.page(code)?.complete).toBe(true))
+    expect(t.page(code)).toMatchObject({ videos: [] })
+    expect(t.page(code).photos).toHaveLength(1)
+  })
+
+  it('DEC-035: when the video cannot be made, the photos still go up', async () => {
+    const t = await setup()
+    const share = t.make(async () => {
+      throw new Error('ffmpeg cannot start')
+    })
+    const code = share.start(t.dir, 'print4x6.jpg', ['01.jpg', '02.jpg'], EDIT, 'tpl')!.split('/').pop()!.slice(0, 12)
+    await vi.waitFor(() => expect(t.page(code)?.complete).toBe(true))
+    expect(t.page(code)).toMatchObject({ videos: [] })
+    expect(t.page(code).photos).toHaveLength(2)
+    expect(t.logger.entries.some((e) => e.event === 'share.motion_failed')).toBe(true)
   })
 
   it('without a gallery address there is no link', async () => {

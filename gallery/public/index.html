@@ -32,12 +32,14 @@
 
       .note { background: #fff; padding: 12px 14px; border-radius: 10px; margin: 14px 0; }
       figure { margin: 0 0 22px; }
-      figure img { display: block; width: 100%; height: auto; background: var(--line); border-radius: 4px; }
+      figure img, figure video { display: block; width: 100%; height: auto; background: var(--line); border-radius: 4px; }
+      .videos { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 12px; align-items: end; }
+      .videos figure { margin: 0; }
       .prints img { box-shadow: 0 10px 28px #2a151626; }
       .photos { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 12px; align-items: end; }
       .photos figure { margin: 0; }
       figure button { margin-top: 10px; }
-      .photos button { min-height: 46px; padding: 8px 10px; background: var(--card); color: var(--red); box-shadow: inset 0 0 0 1px var(--line); }
+      .photos button, .videos button { min-height: 46px; padding: 8px 10px; background: var(--card); color: var(--red); box-shadow: inset 0 0 0 1px var(--line); }
     </style>
   </head>
   <body>
@@ -58,6 +60,8 @@
         <h1 id="title"></h1>
         <p>แตะปุ่มใต้รูปเพื่อบันทึกลงมือถือ ถ้าปุ่มไม่ทำงาน ให้แตะค้างที่รูปแล้วเลือกบันทึก</p>
         <div class="prints" id="prints"></div>
+        <h2 id="videosTitle" hidden>ภาพเคลื่อนไหว</h2>
+        <div class="videos" id="videos"></div>
         <h2 id="photosTitle">รูปเดี่ยว</h2>
         <div class="photos" id="photos"></div>
         <div class="note" id="more" role="status" hidden>ยังมีรูปกำลังขึ้น เปิดหน้านี้ไว้ รูปจะแสดงเอง</div>
@@ -134,6 +138,8 @@
         $('title').textContent = 'รูป' + whose(list.queue)
         $('again').hidden = booth
         fill($('prints'), list.prints, 'framed')
+        fill($('videos'), list.videos || [], 'video')
+        $('videosTitle').hidden = !(list.videos || []).length
         fill($('photos'), list.photos, 'photo')
         $('photosTitle').hidden = !list.photos.length
         $('more').hidden = !!list.complete
@@ -148,6 +154,22 @@
             if (have) return have
             const f = document.createElement('figure')
             f.dataset.id = p.l
+            const b = document.createElement('button')
+            b.type = 'button'
+            const prefix = booth ? 'photobooth' : 'queue' + pad(current)
+            if (kind === 'video') {
+              // DEC-035: plays by itself with no sound, like a GIF; the poster shows until it starts
+              const v = document.createElement('video')
+              Object.assign(v, { muted: true, loop: true, autoplay: true, playsInline: true, preload: 'auto', width: p.w, height: p.h })
+              v.setAttribute('playsinline', '')
+              v.setAttribute('aria-label', p.kind === 'gif' ? 'ภาพเคลื่อนไหวสั้น' : 'วิดีโอในกรอบ')
+              v.poster = url(p.s)
+              v.src = url(p.l)
+              b.textContent = 'บันทึกวิดีโอ'
+              b.onclick = () => save(b, p.l, prefix + '-' + p.kind + '.mp4')
+              f.append(v, b)
+              return f
+            }
             const img = document.createElement('img')
             img.width = p.w
             img.height = p.h
@@ -158,10 +180,8 @@
               if (++failed <= 6) setTimeout(() => (img.src = url(p.s) + '?again=' + failed), failed * 1500)
             }
             img.src = url(p.s)
-            const b = document.createElement('button')
-            b.type = 'button'
             b.textContent = 'บันทึกรูป'
-            b.onclick = () => save(b, p.l, (booth ? 'photobooth' : 'queue' + pad(current)) + '-' + kind + (i + 1) + '.jpg')
+            b.onclick = () => save(b, p.l, prefix + '-' + kind + (i + 1) + '.jpg')
             f.append(img, b)
             return f
           })
@@ -170,6 +190,7 @@
 
       const ready = new Map()
       async function save(button, id, name) {
+        const isVideo = name.endsWith('.mp4')
         try {
           let file = ready.get(id)
           if (!file) {
@@ -177,12 +198,12 @@
             button.textContent = 'กำลังโหลด'
             const r = await fetch(url(id))
             if (!r.ok) throw new Error(String(r.status))
-            file = new File([await r.blob()], name, { type: 'image/jpeg' })
+            file = new File([await r.blob()], name, { type: isVideo ? 'video/mp4' : 'image/jpeg' })
             ready.set(id, file)
           }
           button.disabled = false
           if (navigator.maxTouchPoints > 0 && navigator.canShare && navigator.canShare({ files: [file] })) {
-            await navigator.share({ files: [file] }) // the phone's own sheet has "save image"
+            await navigator.share({ files: [file] }) // the phone's own sheet has "save image" / "save video"
           } else {
             const a = document.createElement('a')
             a.href = URL.createObjectURL(file)
@@ -190,12 +211,12 @@
             a.click()
             setTimeout(() => URL.revokeObjectURL(a.href), 60000)
           }
-          button.textContent = 'บันทึกรูป'
+          button.textContent = isVideo ? 'บันทึกวิดีโอ' : 'บันทึกรูป'
         } catch (e) {
           button.disabled = false
           // the big file took too long after the tap → the phone wants a fresh tap, and the file is already here
           if (e.name === 'NotAllowedError') button.textContent = 'พร้อมแล้ว แตะอีกครั้ง'
-          else if (e.name === 'AbortError') button.textContent = 'บันทึกรูป'
+          else if (e.name === 'AbortError') button.textContent = isVideo ? 'บันทึกวิดีโอ' : 'บันทึกรูป'
           else button.textContent = 'โหลดไม่สำเร็จ แตะลองใหม่'
         }
       }
@@ -221,6 +242,7 @@
         ready.clear()
         history.replaceState(null, '', location.pathname)
         $('prints').replaceChildren()
+        $('videos').replaceChildren()
         $('photos').replaceChildren()
         $('result').hidden = true
         $('ask').hidden = false

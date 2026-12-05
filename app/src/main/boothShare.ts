@@ -6,6 +6,7 @@ import { createCanvas, loadImage, type Canvas, type Image } from '@napi-rs/canva
 import type { PhotoEdit } from '../shared/edit'
 import { freeImages } from './compose'
 import type { Logger } from './logger'
+import type { MotionFile } from './motion'
 
 // DEC-034: every booth session gets its own page on the gallery Worker — <baseUrl>/<code>#booth.
 // The code is random and appears only on that customer's screen, so nobody else can find the pictures.
@@ -18,6 +19,8 @@ export interface BoothShareDeps {
   sessionsDir: string
   /** a camera photo edited like the print (DEC-032) */
   edited: (path: string, e: PhotoEdit, max: number) => Promise<Canvas>
+  /** DEC-035: makes the session's moving pictures (files in the session folder); absent = photos only */
+  motion?: (dir: string, s: { template: string; photos: string[]; edit: PhotoEdit }) => Promise<MotionFile[]>
   logger: Logger
   fetch?: typeof fetch
   /** wait after a failed upload; doubles up to a minute */
@@ -37,7 +40,11 @@ export interface SessionShare {
   /** file names inside the session folder */
   print: string
   photos: string[]
-  /** online pictures by "print" / "photo:<n>" */
+  /** template id, for the moving pictures */
+  template?: string
+  /** moving pictures made for this session; absent = not made yet */
+  motion?: MotionFile[]
+  /** online pictures by "print" / "photo:<n>" / "motion:<kind>" (s = poster) */
   files: Record<string, Uploaded>
   /** pictures that could not be read: left out instead of holding up the page */
   skipped: string[]
@@ -86,16 +93,19 @@ export class BoothShare {
   }
 
   /** After the print is made: remember what goes online and return the customer's link (null = sharing is off). */
-  start(dir: string, print: string, photos: string[], edit: PhotoEdit): string | null {
+  start(dir: string, print: string, photos: string[], edit: PhotoEdit, template = ''): string | null {
     if (!this.enabled) return null
     const old = this.read(dir) // the same session composed again keeps its link
+    const same = old && old.print === print && JSON.stringify(old.edit) === JSON.stringify(edit)
     const s: SessionShare = {
       code: old?.code ?? Array.from({ length: 12 }, () => LETTERS[randomInt(LETTERS.length)]).join(''),
       salt: old?.salt ?? randomBytes(16).toString('hex'),
       edit,
       print,
       photos,
-      files: old && old.print === print && JSON.stringify(old.edit) === JSON.stringify(edit) ? old.files : {},
+      template,
+      ...(same && old.motion ? { motion: old.motion } : {}),
+      files: same ? old.files : {},
       skipped: [],
       complete: false
     }
@@ -148,12 +158,29 @@ export class BoothShare {
     }
   }
 
-  /** print → page → single photos → page: the customer sees the print while the rest goes up. */
+  /** print → page → moving pictures → page → single photos → page: the customer sees the print while the rest goes up. */
   private async sync(dir: string): Promise<void> {
     const s = this.read(dir)
     if (!s || s.complete) return
     await this.upload(dir, s, 'print', join(dir, s.print), null)
     await this.publish(s)
+    if (this.d.motion && s.template && !s.motion) {
+      const started = Date.now()
+      try {
+        s.motion = await this.d.motion(dir, { template: s.template, photos: s.photos, edit: s.edit })
+        this.d.logger.log('info', 'share.motion_made', { session: dir.split(/[\\/]/).pop(), files: s.motion.length, ms: Date.now() - started })
+      } catch (e) {
+        s.motion = [] // the photos still go up; a broken clip would fail the same way every time
+        this.d.logger.log('error', 'share.motion_failed', { session: dir.split(/[\\/]/).pop(), error: e instanceof Error ? e.message : String(e) })
+      } finally {
+        freeImages()
+      }
+      this.write(dir, s)
+    }
+    if (s.motion?.length) {
+      for (const m of s.motion) await this.uploadMotion(dir, s, m)
+      await this.publish(s)
+    }
     for (let i = 0; i < s.photos.length; i++) await this.upload(dir, s, `photo:${i + 1}`, join(dir, 'captures', s.photos[i]!), s.edit)
     s.complete = true
     await this.publish(s)
@@ -169,6 +196,10 @@ export class BoothShare {
       kind: 'booth',
       prints: online(['print']),
       photos: online(s.photos.map((_, i) => `photo:${i + 1}`)),
+      videos: (s.motion ?? []).flatMap((m) => {
+        const f = s.files[`motion:${m.kind}`]
+        return f ? [{ ...f, kind: m.kind }] : []
+      }),
       complete: s.complete
     }
     await this.request('PUT', s.code, 'q1.json', Buffer.from(JSON.stringify(list)))
@@ -204,6 +235,38 @@ export class BoothShare {
     this.write(dir, s)
   }
 
+  /** a poster picture (shown until the video plays) + the mp4 */
+  private async uploadMotion(dir: string, s: SessionShare, m: MotionFile): Promise<void> {
+    const key = `motion:${m.kind}`
+    if (s.files[key] || s.skipped.includes(key)) return
+    let poster: Awaited<ReturnType<typeof resized>>
+    let video: Buffer
+    try {
+      poster = await resized(await loadImage(join(dir, m.poster)), SMALL, 82)
+      video = await readFile(join(dir, m.file))
+    } catch (e) {
+      s.skipped.push(key)
+      this.write(dir, s)
+      this.d.logger.log('error', 'share.picture_unreadable', { picture: m.file, error: String(e) })
+      return
+    }
+    const name = (size: string, ext: string) => `${createHash('sha256').update(`${s.salt}|${key}|${size}`).digest('hex').slice(0, 24)}.${ext}`
+    const file: Uploaded = { s: name('s', 'jpg'), l: name('l', 'mp4'), w: m.w, h: m.h }
+    try {
+      await this.request('PUT', s.code, file.s, poster.bytes)
+      await this.request('PUT', s.code, file.l, video)
+    } catch (e) {
+      // a gallery from before DEC-035 does not take mp4 (405), or the file is refused: the photos must not wait for it
+      if (!(e instanceof Refused)) throw e
+      s.skipped.push(key)
+      this.write(dir, s)
+      this.d.logger.log('error', 'share.motion_refused', { file: m.file, error: e.message })
+      return
+    }
+    s.files[key] = file
+    this.write(dir, s)
+  }
+
   private async request(method: 'PUT', code: string, name: string, body: Buffer): Promise<void> {
     let res: Response
     try {
@@ -217,6 +280,7 @@ export class BoothShare {
       throw new Error('cannot reach the gallery (internet?)')
     }
     if (res.status === 401) throw new Error('gallery upload key does not match (share.key)')
+    if (res.status === 400 || res.status === 405 || res.status === 413) throw new Refused(`gallery refused ${name} (${res.status})`)
     if (!res.ok) throw new Error(`gallery answered ${res.status}`)
   }
 
@@ -240,6 +304,9 @@ export class BoothShare {
     }
   }
 }
+
+/** the gallery will never take this file: trying again does not help */
+class Refused extends Error {}
 
 async function resized(img: Image | Canvas, max: number, quality: number) {
   const scale = Math.min(1, max / Math.max(img.width, img.height))
