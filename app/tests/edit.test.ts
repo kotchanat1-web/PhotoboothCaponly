@@ -75,6 +75,39 @@ describe('retouching (DEC-030)', () => {
     for (const [x, y] of [[475, 380], [421, 361], [600, 725], [502, 702], mole, [100, 500]] as const) expect(rgb(c, x, y)).toEqual(rgb(before, x, y))
   })
 
+  it('moles go only when asked for; eye and mouth stay even then (DEC-033)', async () => {
+    const { c, face, mole } = drawing()
+    const before = drawing().c
+    await retouch(c, [face], { smooth: 0, blemish: true, moles: true })
+    expect(Math.abs(rgb(c, ...mole)[1]! - 178)).toBeLessThan(14) // was 45
+    for (const [x, y] of [[475, 380], [421, 361], [600, 725], [502, 702], [100, 500]] as const) expect(rgb(c, x, y)).toEqual(rgb(before, x, y))
+  })
+
+  it('a removed pimple leaves no ring and no smooth disc', async () => {
+    const { c, face, pimples } = drawing()
+    const before = drawing().c
+    await retouch(c, [face], { smooth: 0, blemish: true })
+    for (const [x, y] of pimples) {
+      for (let a = 0; a < 8; a++) for (const r of [6, 12, 17, 22]) expect(Math.abs(rgb(c, x + r * Math.cos(a), y + r * Math.sin(a))[1]! - 178)).toBeLessThan(16)
+      expect(roughness(c, x - 8, y - 8, 16)).toBeGreaterThan(roughness(before, 600, 200, 16) * 0.5)
+    }
+  })
+
+  it('a red patch becomes paler, red lips do not', async () => {
+    const { c, face } = drawing()
+    const g = c.getContext('2d')
+    const glow = g.createRadialGradient(420, 620, 5, 420, 620, 40)
+    glow.addColorStop(0, 'rgba(225,140,130,0.6)')
+    glow.addColorStop(1, 'rgba(225,140,130,0)')
+    g.fillStyle = glow
+    g.fillRect(380, 580, 80, 80)
+    const redness = () => [...Array(9).keys()].reduce((sum, i) => sum + rgb(c, 416 + (i % 3) * 4, 616 + Math.floor(i / 3) * 4)[0]! - rgb(c, 416 + (i % 3) * 4, 616 + Math.floor(i / 3) * 4)[1]!, 0) / 9
+    const was = redness()
+    await retouch(c, [face], { smooth: 0, blemish: true })
+    expect(redness()).toBeLessThan(was - 5)
+    expect(rgb(c, 600, 725)).toEqual(rgb(drawing().c, 600, 725))
+  })
+
   it('smooths skin more with each percentage, not the shirt, and keeps edges', async () => {
     const before = drawing().c
     const rough = [roughness(before, 600, 200, 100)]
@@ -156,6 +189,8 @@ describe('editing in previews and prints', () => {
     expect(parseEdit(undefined, looks)).toEqual(NO_EDIT)
     for (const smooth of [101, -5, 2.5, NaN, '40']) expect(parseEdit({ look: 'gray', smooth, blemish: 'x' }, looks)).toEqual({ look: 'gray', smooth: 0, blemish: false })
     expect(parseEdit({ look: '', smooth: 45 }, looks)!.smooth).toBe(45)
+    expect(parseEdit({ blemish: true, moles: true }, looks)).toEqual({ look: '', smooth: 0, blemish: true, moles: true })
+    expect(parseEdit({ blemish: false, moles: true }, looks)).toEqual(NO_EDIT)
     expect(parseEdit({ look: '../x' }, looks)).toBeNull()
   })
 

@@ -123,7 +123,7 @@ export class Share {
       const list = out.get(j.queue) ?? []
       list.push({ kind: 'job', id: j.id, key: `job:${j.id}`, edit: NO_EDIT })
       const edit = j.edit ?? NO_EDIT
-      const version = isEdited(edit) ? `:${edit.look}:${edit.smooth}:${edit.blemish}` : ''
+      const version = isEdited(edit) ? `:${edit.look}:${edit.smooth}:${edit.blemish}${edit.moles ? ':moles' : ''}` : ''
       for (const id of j.photoIds) {
         const key = `photo:${id}${version}`
         if (!list.some((p) => p.key === key)) list.push({ kind: 'photo', id, key, edit })

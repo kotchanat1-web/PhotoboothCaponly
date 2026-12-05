@@ -19,7 +19,7 @@ type Plane = Float32Array
 /** Longest side of the copy used for smoothing. */
 const SMALL = 1000
 /** Width of a face on the copy used for finding pimples. */
-const FACE_PX = 320
+const FACE_PX = 480
 /** percent → how much of the skin is replaced, and how big a difference in brightness still counts as skin */
 const SMOOTH = [
   { at: 0, amount: 0, edge: 4 },
@@ -34,11 +34,11 @@ function strength(percent: number): { amount: number; edge: number } {
   return { amount: a.amount + t * (b.amount - a.amount), edge: a.edge + t * (b.edge - a.edge) }
 }
 
-export async function retouch(canvas: Canvas, faces: Face[], e: Pick<PhotoEdit, 'smooth' | 'blemish'>): Promise<void> {
+export async function retouch(canvas: Canvas, faces: Face[], e: Pick<PhotoEdit, 'smooth' | 'blemish'> & Partial<Pick<PhotoEdit, 'moles'>>): Promise<void> {
   const ctx = canvas.getContext('2d')
   if (e.blemish) {
     for (const f of faces) {
-      removeBlemishes(canvas, f)
+      removeBlemishes(canvas, f, e.moles === true)
       await pauseForOthers()
     }
   }
@@ -224,9 +224,9 @@ function blendRow(d: Uint8ClampedArray, i: number, width: number, row: number, f
 /**
  * Small round spots that are redder or a little darker than the skin around them are filled with that skin.
  * Anything large, long, very dark or next to something that is not skin (eyes, brows, lips, nostrils, beard) is left alone,
- * and so are dark moles: they belong to the person.
+ * and so are dark moles unless asked for (DEC-033): they belong to the person. Red patches become paler.
  */
-function removeBlemishes(canvas: Canvas, face: Face): void {
+function removeBlemishes(canvas: Canvas, face: Face, moles: boolean): void {
   // forehead included, the detector's box starts at the brows
   const x0 = Math.max(0, Math.floor(face.x - face.w * 0.15))
   const y0 = Math.max(0, Math.floor(face.y - face.h * 0.35))
@@ -255,6 +255,7 @@ function removeBlemishes(canvas: Canvas, face: Face): void {
 
   // A pimple stands out on every side, a shadow, a fold or the edge of the beard does not:
   // compare each point with its surroundings in 8 directions and count the second weakest difference.
+  const paleAllowed = moles ? -3 : -Infinity // a dark mole has hardly any colour
   const stands = new Float32Array(n)
   for (const reach of [0.02, 0.035, 0.055]) {
     const d = Math.max(2, Math.round(fw * reach))
@@ -268,7 +269,7 @@ function removeBlemishes(canvas: Canvas, face: Face): void {
         let second = Infinity
         for (const o of steps) {
           const j = i + o
-          const v = 0.7 * Math.min(25, fine.y[j]! - fine.y[i]!) + 1.6 * (fine.cr[i]! - fine.cr[j]!)
+          const v = 0.7 * Math.min(25, fine.y[j]! - fine.y[i]!) + 1.6 * Math.max(paleAllowed, fine.cr[i]! - fine.cr[j]!)
           if (v < least) ((second = least), (least = v))
           else if (v < second) second = v
         }
@@ -278,7 +279,7 @@ function removeBlemishes(canvas: Canvas, face: Face): void {
   const spot = new Uint8Array(n)
   for (let i = 0; i < n; i++) if (stands[i]! > 5 && base.total[i]! > 0.2) spot[i] = 1
 
-  const fill = new Float32Array(n)
+  const spots: Spot[] = []
   const maxSize = Math.max(4, fw * 0.1)
   const seen = new Uint8Array(n)
   for (let start = 0; start < n; start++) {
@@ -287,6 +288,7 @@ function removeBlemishes(canvas: Canvas, face: Face): void {
     seen[start] = 1
     let [left, right, top, bottom] = [w, 0, h, 0]
     let darkest = 0
+    let point = 0
     let redness = 0
     for (let q = 0; q < part.length; q++) {
       const i = part[q]!
@@ -297,6 +299,7 @@ function removeBlemishes(canvas: Canvas, face: Face): void {
       top = Math.min(top, y)
       bottom = Math.max(bottom, y)
       darkest = Math.max(darkest, dark(i))
+      point = Math.max(point, base.y[i]! - sp.y[i]!)
       redness = Math.max(redness, red(i))
       for (let dy = -1; dy <= 1; dy++)
         for (let dx = -1; dx <= 1; dx++) {
@@ -309,7 +312,17 @@ function removeBlemishes(canvas: Canvas, face: Face): void {
     }
     const [bw, bh] = [right - left + 1, bottom - top + 1]
     if (Math.max(bw, bh) > maxSize || Math.max(bw, bh) > 2.4 * Math.min(bw, bh) + 1 || part.length < 0.4 * bw * bh || part.length < 3) continue
-    if (darkest > 90 || darkest > 22 + 4 * Math.max(0, redness - 2)) continue
+    // Moles are small and dark without being red; a wide brown spot is what a pimple leaves behind.
+    const size = Math.max(bw, bh) / fw
+    const px = ((left + right) / 2 / s + x0 - face.x) / face.w
+    const py = ((top + bottom) / 2 / s + y0 - face.y) / face.h
+    const feature = nearEyesOrMouth(px, py)
+    const small = size < 0.028
+    let limit = 22 + 4 * Math.max(0, redness - 2)
+    if (moles && (small || !feature)) limit = size < 0.06 ? 160 : 90
+    else if (feature && redness <= 2) limit = 0 // corners, lashes and bags are dark as well, but not red
+    else if (!feature && !small && size < 0.06) limit = Math.max(limit, 45)
+    if (darkest > Math.max(90, limit) || (small ? point : darkest) > limit) continue
     // clean skin all the way round?
     const gap = Math.max(2, Math.round(fw * 0.015))
     let ring = 0
@@ -322,34 +335,146 @@ function removeBlemishes(canvas: Canvas, face: Face): void {
         const i = y * w + x
         if (skin[i]! > 0.5 && dark(i) < 16 && dark(i) > -22) clean++
       }
-    if (clean < ring * 0.8) continue
-    for (const i of part) fill[i] = 1
-    // the faint rim of a large one is below the limit
-    const rx = bw * 0.62
-    const ry = bh * 0.62
-    for (let y = Math.max(0, Math.floor(top - ry)); y < Math.min(h, bottom + ry); y++)
-      for (let x = Math.max(0, Math.floor(left - rx)); x < Math.min(w, right + rx); x++) if (((x - (left + right) / 2) / rx) ** 2 + ((y - (top + bottom) / 2) / ry) ** 2 <= 1) fill[y * w + x] = 1
+    if (clean < ring * ((feature && redness <= 2) || darkest > 60 ? 0.97 : redness <= 2 && darkest > 22 ? 0.9 : 0.8)) continue
+    // with its faint rim, which is below the limit above
+    const rim = fw * 0.008 + 1
+    spots.push({ x: (left + right) / 2, y: (top + bottom) / 2, rx: bw * 0.65 + rim, ry: bh * 0.65 + rim })
   }
-  if (!fill.some((v) => v)) return
 
-  // a little beyond the spot, with a soft edge
-  const grow = Math.max(1, Math.round(fw * 0.008))
-  const soft = boxBlur(boxBlur(fill, w, h, grow).map((v) => Math.min(1, v * (2 * grow + 1) ** 2 * 0.5)), w, h, 1)
+  const inSpot = new Uint8Array(n)
+  for (const p of spots) forEllipse(p, w, h, (i) => (inSpot[i] = 1))
+  base = surroundings(skin.map((v, i) => (inSpot[i] || dark(i) > 5 || red(i) > 2.5 ? 0 : v)))
+  const calm = redPatches(sp, skin, w, h, { x: (face.x - x0) * s, y: (face.y - y0) * s, w: fw, h: face.h * s })
   const low = sp.rgb.map((c) => boxBlur(c, w, h, 1))
+
   const ctx = canvas.getContext('2d')
   const img = ctx.getImageData(area.x, area.y, area.w, area.h)
+  const d = img.data
+  /** value of a small plane at a pixel of the picture */
+  const at = (c: Plane, x: number, y: number) => {
+    const px = Math.min(w - 1.001, Math.max(0, ((x + 0.5) * w) / area.w - 0.5))
+    const py = Math.min(h - 1.001, Math.max(0, ((y + 0.5) * h) / area.h - 0.5))
+    const i = Math.floor(py) * w + Math.floor(px)
+    const fx = px % 1
+    const fy = py % 1
+    return (c[i]! * (1 - fx) + c[i + 1]! * fx) * (1 - fy) + (c[i + w]! * (1 - fx) + c[i + w + 1]! * fx) * fy
+  }
+
+  // Colour from the skin around the spot, pores from clean skin next to it: nothing of the spot is left, not even its edge.
+  const before = spots.length ? d.slice() : d
+  for (const p of spots) {
+    const from = cleanNeighbour(p, w, h, (i) => (inSpot[i] || skin[i]! < 0.6 ? 60 : Math.abs(sp.y[i]! - base.y[i]!)))
+    // The skin level at its edge, carried inwards: in a shadow or beside the nose the average around it would show as a disc.
+    const rim = Array.from({ length: 24 }, (_, k) => {
+      const a = (k * Math.PI) / 12
+      const x = p.x + Math.cos(a) * p.rx
+      const y = p.y + Math.sin(a) * p.ry
+      const i = Math.min(h - 1, Math.max(0, Math.round(y))) * w + Math.min(w - 1, Math.max(0, Math.round(x)))
+      return { x, y, skin: skin[i]! ** 2 + 0.001, off: base.rgb.map((c, j) => Math.min(30, Math.max(-30, low[j]![i]! - c[i]!))) }
+    })
+    const ox = Math.round(from.x / s)
+    const oy = Math.round(from.y / s)
+    for (let y = Math.max(0, Math.floor((p.y - p.ry) / s)); y <= Math.min(area.h - 1, (p.y + p.ry + 1) / s); y++)
+      for (let x = Math.max(0, Math.floor((p.x - p.rx) / s)); x <= Math.min(area.w - 1, (p.x + p.rx + 1) / s); x++) {
+        const far = Math.hypot(((x + 0.5) * s - 0.5 - p.x) / p.rx, ((y + 0.5) * s - 0.5 - p.y) / p.ry)
+        if (far >= 1) continue
+        const edge = Math.min(1, (1 - far) / 0.35)
+        // lips, hair and eyes next to the spot keep their place
+        const m = edge * edge * (3 - 2 * edge) * (far < 0.6 ? 1 : at(skin, x, y))
+        const sx = Math.min(area.w - 1, Math.max(0, x + ox))
+        const sy = Math.min(area.h - 1, Math.max(0, y + oy))
+        const o = (y * area.w + x) * 4
+        const q = (sy * area.w + sx) * 4
+        const sum = [0, 0, 0]
+        let total = 0
+        for (const e of rim) {
+          const near = e.skin / (((x + 0.5) * s - 0.5 - e.x) ** 2 + ((y + 0.5) * s - 0.5 - e.y) ** 2 + 0.5)
+          total += near
+          for (let k = 0; k < 3; k++) sum[k] = sum[k]! + near * e.off[k]!
+        }
+        for (let k = 0; k < 3; k++) {
+          const pores = Math.min(12, Math.max(-12, before[q + k]! - at(low[k]!, sx, sy)))
+          d[o + k] = before[o + k]! + m * (at(base.rgb[k]!, x, y) + sum[k]! / total + pores - before[o + k]!)
+        }
+      }
+  }
   for (let y = 0; y < area.h; y++)
     for (let x = 0; x < area.w; x++) {
-      const px = Math.min(w - 1.001, Math.max(0, ((x + 0.5) * w) / area.w - 0.5))
-      const py = Math.min(h - 1.001, Math.max(0, ((y + 0.5) * h) / area.h - 0.5))
-      const i = Math.floor(py) * w + Math.floor(px)
-      const fx = px % 1
-      const fy = py % 1
-      const at = (c: Plane) => (c[i]! * (1 - fx) + c[i + 1]! * fx) * (1 - fy) + (c[i + w]! * (1 - fx) + c[i + w + 1]! * fx) * fy
-      const m = at(soft)
-      if (m < 0.004) continue
+      const cr = at(calm.cr, x, y)
+      if (cr < 0.1) continue
+      const cb = at(calm.cb, x, y)
       const o = (y * area.w + x) * 4
-      for (let k = 0; k < 3; k++) img.data[o + k] = img.data[o + k]! + m * (at(base.rgb[k]!) - at(low[k]!))
+      d[o] = d[o]! - 1.402 * cr
+      d[o + 1] = d[o + 1]! + 0.714 * cr + 0.344 * cb
+      d[o + 2] = d[o + 2]! - 1.772 * cb
     }
   ctx.putImageData(img, area.x, area.y)
+}
+
+/** in pixels of the small copy */
+interface Spot {
+  x: number
+  y: number
+  rx: number
+  ry: number
+}
+
+function forEllipse(p: Spot, w: number, h: number, each: (i: number) => void): void {
+  for (let y = Math.max(0, Math.ceil(p.y - p.ry)); y <= Math.min(h - 1, p.y + p.ry); y++)
+    for (let x = Math.max(0, Math.ceil(p.x - p.rx)); x <= Math.min(w - 1, p.x + p.rx); x++) if (((x - p.x) / p.rx) ** 2 + ((y - p.y) / p.ry) ** 2 <= 1) each(y * w + x)
+}
+
+/** The way to the evenest skin beside a spot. */
+function cleanNeighbour(p: Spot, w: number, h: number, flaw: (i: number) => number): { x: number; y: number } {
+  let best = { x: 0, y: 0, flaws: Infinity }
+  for (const reach of [2.1, 3.2])
+    for (let a = 0; a < 12; a++) {
+      const x = Math.cos((a * Math.PI) / 6) * reach * p.rx
+      const y = Math.sin((a * Math.PI) / 6) * reach * p.ry
+      if (p.x + x - p.rx < 0 || p.y + y - p.ry < 0 || p.x + x + p.rx > w - 1 || p.y + y + p.ry > h - 1) continue
+      let sum = 0
+      let count = 0
+      forEllipse({ ...p, x: p.x + x, y: p.y + y }, w, h, (i) => ((sum += flaw(i)), count++))
+      if (count && sum / count < best.flaws) best = { x, y, flaws: sum / count }
+    }
+  return best
+}
+
+/**
+ * How much red to take out where skin is redder than the skin a little further away.
+ * Compared over a short distance on purpose: rosy cheeks and make-up are wider than that and stay.
+ */
+function redPatches(sp: Split, skin: Plane, w: number, h: number, f: Face): { cr: Plane; cb: Plane } {
+  const mean = (c: Plane, r: number, weight: Plane) => {
+    const total = boxBlur(weight, w, h, r)
+    return boxBlur(c.map((v, i) => v * weight[i]!), w, h, r).map((v, i) => v / Math.max(0.02, total[i]!))
+  }
+  // next to hair, beard, lips and the edge of the face the colour changes for other reasons
+  const inner = boxBlur(skin, w, h, Math.max(1, Math.round(f.w * 0.025)))
+  const free = new Float32Array(w * h)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x
+      const lips = Math.min(1, Math.max(0, 2.6 - 2 * Math.hypot((x - f.x - f.w * 0.5) / (f.w * 0.27), (y - f.y - f.h * 0.77) / (f.h * 0.11))))
+      free[i] = skin[i]! * (1 - lips) * Math.min(1, Math.max(0, (inner[i]! - 0.75) / 0.2))
+    }
+  const close = Math.max(1, Math.round(f.w * 0.015))
+  const wide = Math.max(3, Math.round(f.w * 0.11))
+  const here = mean(sp.cr, close, free)
+  const first = mean(sp.cr, wide, free)
+  const calm = free.map((v, i) => (here[i]! - first[i]! > 1 ? v * 0.1 : v))
+  const normal = mean(sp.cr, wide, calm)
+  const blue = mean(sp.cb, close, free)
+  const normalBlue = mean(sp.cb, wide, calm)
+  const part = free.map((v, i) => {
+    const more = here[i]! - normal[i]!
+    return v * 0.7 * Math.min(1, Math.max(0, (more - 1) / 2.5)) * Math.min(1, Math.max(0, (14 - more) / 5))
+  })
+  const soft = (c: Plane) => boxBlur(c, w, h, Math.max(1, Math.round(f.w * 0.012)))
+  return { cr: soft(part.map((v, i) => v * (here[i]! - normal[i]!))), cb: soft(part.map((v, i) => v * (blue[i]! - normalBlue[i]!))) }
+}
+
+/** Parts of the detector's box (brows at the top third, chin at the bottom). */
+function nearEyesOrMouth(x: number, y: number): boolean {
+  return Math.hypot((x - 0.5) / 0.28, (y - 0.77) / 0.08) < 1 || Math.hypot((Math.abs(x - 0.5) - 0.21) / 0.19, (y - 0.41) / 0.11) < 1
 }

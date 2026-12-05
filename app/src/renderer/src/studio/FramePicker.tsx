@@ -166,9 +166,14 @@ function EditBar({ s, edit, onChange }: { s: FrameState; edit: PhotoEdit; onChan
         </div>
       )}
       <Smooth value={edit.smooth} onChange={(smooth) => onChange({ ...edit, smooth })} />
-      <button className={edit.blemish ? 'on' : ''} aria-pressed={edit.blemish} onClick={() => onChange({ ...edit, blemish: !edit.blemish })}>
+      <button className={edit.blemish ? 'on' : ''} aria-pressed={edit.blemish} onClick={() => onChange({ ...edit, blemish: !edit.blemish, moles: false })}>
         ลบสิว
       </button>
+      {edit.blemish && (
+        <button className={edit.moles ? 'on' : ''} aria-pressed={edit.moles === true} onClick={() => onChange({ ...edit, moles: !edit.moles })}>
+          ลบไฝด้วย
+        </button>
+      )}
     </div>
   )
 }
@@ -176,7 +181,7 @@ function EditBar({ s, edit, onChange }: { s: FrameState; edit: PhotoEdit; onChan
 /** The frame with this group's photos in it, drawn by the same code as the print. */
 function FrameImage(p: { frame: TemplateInfo; photoIds: (string | null)[]; live: boolean; link: FrameLink; edit: PhotoEdit }) {
   const [img, setImg] = useState<string | null>(null)
-  const key = `${p.frame.id}|${p.photoIds.join()}|${p.link.online}|${p.edit.look}|${p.edit.smooth}|${p.edit.blemish}`
+  const key = `${p.frame.id}|${p.photoIds.join()}|${p.link.online}|${p.edit.look}|${p.edit.smooth}|${p.edit.blemish}|${p.edit.moles === true}`
   useEffect(() => {
     if (!p.live || !p.link.online) return
     let current = true

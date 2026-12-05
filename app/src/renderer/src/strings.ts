@@ -42,6 +42,7 @@ export const t = {
   chooseFilter: 'แต่งรูป',
   original: 'ภาพเดิม',
   blemish: 'ลบสิว',
+  moles: 'ลบไฝด้วย',
   off: 'ปิด',
   on: 'เปิด',
   printNow: 'พิมพ์เลย',

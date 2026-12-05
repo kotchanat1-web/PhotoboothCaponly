@@ -4,11 +4,13 @@ import { useEffect, useRef, useState } from 'react'
 export function Smooth({ value, onChange }: { value: number; onChange: (percent: number) => void }) {
   const [shown, setShown] = useState(value)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const latest = useRef({ value, onChange })
+  latest.current = { value, onChange }
   useEffect(() => setShown(value), [value])
   useEffect(() => () => clearTimeout(timer.current), [])
   const done = (v: number) => {
     clearTimeout(timer.current)
-    if (v !== value) onChange(v)
+    if (v !== latest.current.value) latest.current.onChange(v)
   }
   return (
     <label className="smooth">

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PhotoEdit } from '../../../shared/edit'
 import type { Snapshot } from '../../../shared/types'
 import { Smooth } from '../Smooth'
@@ -6,13 +6,19 @@ import { t } from '../strings'
 import { send, TimeoutBadge } from './common'
 
 const url = (session: string, what: string, e: PhotoEdit) =>
-  `booth://edit/${session}/${encodeURIComponent(what)}?look=${encodeURIComponent(e.look)}&smooth=${e.smooth}&blemish=${e.blemish}`
+  `booth://edit/${session}/${encodeURIComponent(what)}?look=${encodeURIComponent(e.look)}&smooth=${e.smooth}&blemish=${e.blemish}&moles=${e.moles === true}`
 
 /** IMG-1 / DEC-030: colour look, smooth skin and pimple removal, shown in the chosen frame. */
 export function SelectFilter({ s }: { s: Snapshot }) {
   const sv = s.session!
   const tpl = s.templates.find((x) => x.id === sv.templateId)
-  const set = (change: Partial<PhotoEdit>) => send({ type: 'SET_EDIT', edit: { ...s.edit, ...change } })
+  // Two quick changes (slider, then a button) must not undo each other while the first is still on its way.
+  const want = useRef(s.edit)
+  useEffect(() => void (want.current = s.edit), [s.edit])
+  const set = (change: Partial<PhotoEdit>) => {
+    want.current = { ...want.current, ...change }
+    send({ type: 'SET_EDIT', edit: want.current })
+  }
   return (
     <div className="screen filter">
       <div className={`tpl-preview tpl-${tpl?.size ?? '4x6'}`}>{sv.templateId && <Steady src={url(sv.sessionId, sv.templateId, s.edit)} />}</div>
@@ -31,11 +37,18 @@ export function SelectFilter({ s }: { s: Snapshot }) {
         </div>
         <div className="filter-row">
           <span>{t.blemish}</span>
-          {[false, true].map((on) => (
-            <button key={String(on)} data-blemish={String(on)} aria-pressed={on === s.edit.blemish} className={on === s.edit.blemish ? 'active' : ''} onClick={() => set({ blemish: on })}>
-              {on ? t.on : t.off}
-            </button>
-          ))}
+          {[
+            { key: 'off', name: t.off, blemish: false, moles: false },
+            { key: 'on', name: t.on, blemish: true, moles: false },
+            { key: 'moles', name: t.moles, blemish: true, moles: true }
+          ].map(({ key, name, ...o }) => {
+            const now = o.blemish === s.edit.blemish && o.moles === (s.edit.moles === true)
+            return (
+              <button key={key} data-blemish={key} aria-pressed={now} className={now ? 'active' : ''} onClick={() => set(o)}>
+                {name}
+              </button>
+            )
+          })}
         </div>
         <button className="big" onClick={() => send({ type: 'ACCEPT_EDIT' })}>
           {t.printNow}

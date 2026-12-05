@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   EXPOSURE,
   formatQueue,
@@ -387,9 +387,14 @@ function Power() {
 
 /** Which looks the iPad offers and how every group starts (DEC-030). */
 function EventEditing({ s }: { s: StudioState }) {
-  if (!s.looks.length) return null
   const e = s.edit
-  const set = (change: Partial<StudioState['edit']>) => void run({ type: 'setEdit', edit: { ...e, ...change } })
+  const want = useRef(e) // quick changes in a row must not undo each other
+  useEffect(() => void (want.current = e), [e])
+  if (!s.looks.length) return null
+  const set = (change: Partial<StudioState['edit']>) => {
+    want.current = { ...want.current, ...change }
+    void run({ type: 'setEdit', edit: want.current })
+  }
   return (
     <>
       <h2>แต่งรูป</h2>

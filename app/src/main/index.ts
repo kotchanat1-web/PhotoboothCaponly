@@ -200,7 +200,7 @@ async function main(): Promise<void> {
   // booth://capture/<sessionId>/<NN.jpg>        → <sessions>/<sessionId>/captures/NN.jpg
   // booth://print/<sessionId>/<file.jpg>         → <sessions>/<sessionId>/<file.jpg>
   // booth://template/<templateId>/preview.png    → preview of a LOADED template (looked up, never a raw path)
-  // booth://edit/<sessionId>/<templateId or "photo">?look=&smooth=&blemish= → preview of the captured photos, edited (DEC-030)
+  // booth://edit/<sessionId>/<templateId or "photo">?look=&smooth=&blemish=&moles= → preview of the captured photos, edited (DEC-030)
   // booth://studio/thumb|photo|job|jobthumb/<id>.jpg → studio mode files, looked up by id (DEC-020)
   // booth://liveview/frame.jpg                   → current live view frame of the DSLR (drivers digicam and builtin)
   const book = config.mode === 'studio' ? openEventBook() : null
@@ -230,7 +230,7 @@ async function main(): Promise<void> {
     }
     if (u.host === 'edit') {
       const [id, what] = parts
-      const edit = parseEdit({ look: u.searchParams.get('look') ?? '', smooth: Number(u.searchParams.get('smooth')), blemish: u.searchParams.get('blemish') === 'true' }, editor.looks)
+      const edit = parseEdit({ look: u.searchParams.get('look') ?? '', smooth: Number(u.searchParams.get('smooth')), blemish: u.searchParams.get('blemish') === 'true', moles: u.searchParams.get('moles') === 'true' }, editor.looks)
       const t = templatesById.get(what ?? '')
       if (!id || !SAFE_SEGMENT.test(id) || !edit || (!t && what !== 'photo')) return notFound()
       const shot = (n: number) => join(sessionsDir, id, 'captures', `${String(n).padStart(2, '0')}.jpg`)

@@ -41,7 +41,7 @@ export class PhotoEditor {
   /** A small edited copy of a photo; `from` may be an existing thumbnail of it. */
   async preview(path: string, e: PhotoEdit, from = path): Promise<Canvas> {
     const key = await this.key(path)
-    const id = `${key}|${from}|${e.look}|${e.smooth}|${e.blemish}`
+    const id = `${key}|${from}|${e.look}|${e.smooth}|${e.blemish}|${e.moles === true}`
     const old = this.small.get(id)
     if (old) return old
     const made = (async () => {

@@ -7,6 +7,8 @@ export interface PhotoEdit {
   smooth: number
   /** removes pimples in faces */
   blemish: boolean
+  /** with blemish: dark moles too (DEC-033) */
+  moles?: boolean
 }
 
 export interface LookInfo {
@@ -28,5 +30,5 @@ export function parseEdit(x: unknown, looks: LookInfo[]): PhotoEdit | null {
   const look = e.look ?? ''
   if (typeof look !== 'string' || (look !== '' && !looks.some((l) => l.id === look))) return null
   const smooth = isSmooth(e.smooth) ? e.smooth : 0
-  return { look, smooth, blemish: e.blemish === true }
+  return { look, smooth, blemish: e.blemish === true, ...(e.blemish === true && e.moles === true ? { moles: true } : {}) }
 }

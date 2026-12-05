@@ -656,7 +656,7 @@ export class BoothMachine {
     try {
       const started = this.now()
       const { edit } = this.snap
-      this.note('compose.edit', `look=${edit.look || '-'} smooth=${edit.smooth} blemish=${edit.blemish}`)
+      this.note('compose.edit', `look=${edit.look || '-'} smooth=${edit.smooth} blemish=${edit.blemish}${edit.moles ? '+moles' : ''}`)
       await this.d.compose(t, photoPaths, outPath, edit)
       if (epoch !== this.epoch) return
       const copies = this.copiesForSession()
