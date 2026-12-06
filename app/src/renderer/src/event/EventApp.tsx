@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { EventInfo, Snapshot, TemplateInfo } from '../../../shared/types'
 import { grabFrame, LiveView, probeWebcam, setCameraConfig } from '../liveview'
-import { useCountdownClip } from '../screens/Capture'
 import { send, useRemaining } from '../screens/common'
 import './event.css'
 
 // DEC-036: an event run from a notebook. The notebook picks the frame, shoots, retakes, cancels; the print comes out
 // straight away. A second screen (HDMI) shows the guests the live view; without one the notebook shows it.
-// Guests get their files from one QR sign next to the booth: every round is on the event's page.
+// Guests get their files from one QR sign next to the booth: every round is on the event's page — photos only,
+// no video or GIF (DEC-037).
 
 window.booth.handleRpc('camera:grab', grabFrame)
 window.booth.handleRpc('camera:probe', probeWebcam)
@@ -48,7 +48,7 @@ export function EventApp() {
 
 /** The live view with what goes on top of it: countdown, flash, the shot just taken, the print. */
 function CameraPane({ s, guest }: { s: Snapshot; guest: boolean }) {
-  useCountdownClip(s)
+  // DEC-037: an event gives photos only, so the countdown is not recorded
   const r = useRemaining(s.deadline)
   const sv = s.session
   const last = sv?.captures[sv.shotIndex - 1]

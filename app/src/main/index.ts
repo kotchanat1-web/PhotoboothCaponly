@@ -132,13 +132,16 @@ function createPayment(): PaymentProvider {
   })
 }
 
+/** DEC-035/037: moving pictures are for the kiosk only; an event gives photos only */
+const motionOn = config.motion.enabled && config.mode === 'kiosk'
+
 /** DEC-034/036: the booth's gallery pages; in event mode every round goes on the event's one page */
 const boothShare = new BoothShare({
   // a PC that already has the guest page for events uses it for the booth too
   ...(config.share.baseUrl ? config.share : config.studio.share),
   sessionsDir,
   edited: (path, e, max) => editor.photo(path, e, max),
-  motion: config.motion.enabled ? motionOf : undefined,
+  motion: motionOn ? motionOf : undefined,
   eventFile: config.mode === 'event' ? join(dataDir, 'event-page.json') : undefined,
   logger
 })
@@ -489,7 +492,7 @@ async function main(): Promise<void> {
   // DEC-035: the live view of one countdown; a retake writes the same file again
   ipcMain.handle('booth:clip', async (_e, shot: unknown, data: unknown) => {
     const dir = machine.sessionDir
-    if (!config.motion.enabled || !dir || !Number.isInteger(shot) || (shot as number) < 1 || (shot as number) > 20) return
+    if (!motionOn || !dir || !Number.isInteger(shot) || (shot as number) < 1 || (shot as number) > 20) return
     if (!(data instanceof ArrayBuffer) || data.byteLength > 50 * 1024 * 1024) return
     try {
       mkdirSync(join(dir, 'clips'), { recursive: true })
