@@ -17,14 +17,10 @@ export function Instruction({ s }: { s: Snapshot }) {
   )
 }
 
-/** Countdown → Shooting → Review share one live view so the camera stream is not restarted between states. */
-export function CaptureStage({ s }: { s: Snapshot }) {
-  const sv = s.session!
-  const r = useRemaining(s.deadline)
-  const last = sv.captures[sv.shotIndex - 1]
-  // DEC-035: the countdown is recorded for the moving pictures; it ends when the shutter goes (a retake records again)
+/** DEC-035: the countdown is recorded for the moving pictures; it ends when the shutter goes (a retake records again) */
+export function useCountdownClip(s: Snapshot): void {
   const counting = s.state === 'Countdown'
-  const shot = sv.shotIndex
+  const shot = s.session?.shotIndex ?? 0
   useEffect(() => {
     if (!counting) return
     const stop = startClip()
@@ -32,6 +28,14 @@ export function CaptureStage({ s }: { s: Snapshot }) {
       void stop().then((clip) => clip && window.booth.saveClip(shot, clip))
     }
   }, [counting, shot])
+}
+
+/** Countdown → Shooting → Review share one live view so the camera stream is not restarted between states. */
+export function CaptureStage({ s }: { s: Snapshot }) {
+  const sv = s.session!
+  const r = useRemaining(s.deadline)
+  const last = sv.captures[sv.shotIndex - 1]
+  useCountdownClip(s)
   return (
     <div className="capture">
       <LiveView cfg={s.liveView} />

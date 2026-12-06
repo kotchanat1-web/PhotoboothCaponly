@@ -103,14 +103,92 @@ describe('event mode', () => {
     expect(ctx.store.records[0]!.payment).toBeNull()
   })
 
-  it('returns to Idle when the guest leaves the template screen', async () => {
+  it('DEC-036: the template screen waits for the operator, who can cancel', async () => {
     const ctx = setup({ mode: 'event' })
     await ctx.m.start()
     ctx.m.dispatch({ type: 'TOUCH' })
     await tick()
     await tick(ctx.config.timeoutsSec.selectTemplate * 1000)
+    expect(ctx.m.snapshot.state).toBe('SelectTemplate')
+    ctx.m.dispatch({ type: 'CANCEL_SESSION' })
     expect(ctx.m.snapshot.state).toBe('Idle')
     expect(ctx.camera.captured).toHaveLength(0)
+  })
+})
+
+describe('DEC-036: event run from the notebook', () => {
+  async function round(ctx: ReturnType<typeof setup>, id = 't3') {
+    ctx.m.dispatch({ type: 'START_WITH_TEMPLATE', id })
+    await tick()
+  }
+
+  it('picking a frame starts the round; the operator shoots, nothing moves on by itself', async () => {
+    const ctx = setup({ mode: 'event' })
+    await ctx.m.start()
+    await round(ctx)
+    expect(ctx.m.snapshot.state).toBe('Instruction')
+    expect(ctx.m.snapshot.session?.templateId).toBe('t3')
+    await tick(600_000)
+    expect(ctx.m.snapshot.state).toBe('Instruction') // no timeout: waits for the operator
+    ctx.m.dispatch({ type: 'START_CAPTURE' })
+    await tick(ctx.config.capture.countdownSec * 1000)
+    expect(ctx.m.snapshot.state).toBe('Review')
+    await tick(600_000)
+    expect(ctx.m.snapshot.state).toBe('Review')
+    for (let i = 0; i < 5; i++) {
+      ctx.m.dispatch({ type: 'RETAKE' }) // as often as needed
+      await tick(ctx.config.capture.countdownSec * 1000)
+    }
+    expect(ctx.m.snapshot.state).toBe('Review')
+    for (let shot = 1; shot <= 3; shot++) {
+      ctx.m.dispatch({ type: 'ACCEPT_SHOT' })
+      await tick(ctx.config.capture.countdownSec * 1000)
+    }
+    await tick()
+    // printed straight away with the event's settings, no filter step
+    expect(ctx.states).not.toContain('SelectFilter')
+    expect(ctx.printer.jobs).toHaveLength(1)
+    expect(ctx.m.snapshot.state).toBe('ShowQR')
+    await tick(ctx.config.event.doneSec * 1000)
+    expect(ctx.m.snapshot.state).toBe('Idle')
+  })
+
+  it('the next round can start while the last print is still on screen', async () => {
+    const ctx = setup({ mode: 'event', edit: { boothStep: true } })
+    await ctx.m.start()
+    await round(ctx, 't4')
+    ctx.m.dispatch({ type: 'START_CAPTURE' })
+    for (let shot = 1; shot <= 4; shot++) {
+      await tick(ctx.config.capture.countdownSec * 1000)
+      ctx.m.dispatch({ type: 'ACCEPT_SHOT' })
+    }
+    await tick()
+    expect(ctx.m.snapshot.state).toBe('ShowQR')
+    await round(ctx, 't3')
+    expect(ctx.m.snapshot.state).toBe('Instruction')
+    expect(ctx.store.records).toHaveLength(2)
+    expect(ctx.store.records[0]!.status).toBe('completed')
+  })
+
+  it('cancel stops the round before the shutter; the photos taken are kept on disk only', async () => {
+    const ctx = setup({ mode: 'event' })
+    await ctx.m.start()
+    await round(ctx)
+    ctx.m.dispatch({ type: 'START_CAPTURE' })
+    await tick(1000)
+    ctx.m.dispatch({ type: 'CANCEL_SESSION' }) // during the countdown
+    await tick(ctx.config.capture.countdownSec * 1000)
+    expect(ctx.m.snapshot.state).toBe('Idle')
+    expect(ctx.camera.captured).toHaveLength(0)
+    expect(ctx.store.records[0]!.status).toBe('cancelled')
+    expect(ctx.printer.jobs).toHaveLength(0)
+  })
+
+  it('a kiosk ignores the operator events', async () => {
+    const ctx = setup()
+    await ctx.m.start()
+    await round(ctx)
+    expect(ctx.m.snapshot.state).toBe('Idle')
   })
 })
 
@@ -385,7 +463,7 @@ describe('compose + print (IMG-3, PRN-4, PRN-8)', () => {
     ctx.m.dispatch({ type: 'SELECT_TEMPLATE', id: 't1' })
     ctx.m.dispatch({ type: 'START_CAPTURE' })
     await tick(ctx.config.capture.countdownSec * 1000)
-    await tick(ctx.config.timeoutsSec.review * 1000)
+    ctx.m.dispatch({ type: 'ACCEPT_SHOT' }) // DEC-036: in event mode the operator accepts each shot
   }
 
   it('event mode prints event.printCopies copies', async () => {

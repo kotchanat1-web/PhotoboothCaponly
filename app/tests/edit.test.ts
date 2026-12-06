@@ -235,9 +235,15 @@ describe('editing in previews and prints', () => {
 
 describe('SelectFilter in the booth (IMG-1)', () => {
   const shoot = async (override: unknown) => {
+    // a paying kiosk: events print with the event's settings, without this step (DEC-036)
     const ctx = setup(override)
     await ctx.m.start()
     ctx.m.dispatch({ type: 'TOUCH' })
+    await tick()
+    ctx.m.dispatch({ type: 'CHOOSE_PROMPTPAY' })
+    ctx.m.dispatch({ type: 'SELECT_QTY', qty: 1 })
+    await tick()
+    ctx.m.dispatch({ type: 'DEV_SIMULATE_PAID' })
     await tick()
     ctx.m.dispatch({ type: 'SELECT_TEMPLATE', id: 't1' })
     ctx.m.dispatch({ type: 'START_CAPTURE' })
@@ -246,7 +252,7 @@ describe('SelectFilter in the booth (IMG-1)', () => {
     return ctx
   }
   it('waits for the customer, then prints with what was chosen; the next customer starts fresh', async () => {
-    const ctx = await shoot({ mode: 'event', edit: { boothStep: true, smooth: 30 } })
+    const ctx = await shoot({ edit: { boothStep: true, smooth: 30 } })
     expect(ctx.m.snapshot.state).toBe('SelectFilter')
     expect(ctx.m.snapshot.edit).toEqual({ look: '', smooth: 30, blemish: false })
     ctx.m.dispatch({ type: 'SET_EDIT', edit: { look: 'not offered', smooth: 100, blemish: true } })
@@ -260,7 +266,7 @@ describe('SelectFilter in the booth (IMG-1)', () => {
     expect(ctx.m.snapshot.edit.smooth).toBe(30)
   })
   it('goes on by itself when nobody taps (BR-02)', async () => {
-    const ctx = await shoot({ mode: 'event', edit: { boothStep: true } })
+    const ctx = await shoot({ edit: { boothStep: true } })
     await tick(41_000)
     expect(ctx.states).toContain('Compose')
     expect(ctx.printer.jobs).toHaveLength(1)

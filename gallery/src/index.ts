@@ -15,7 +15,8 @@ const API_FILE = new RegExp(`^/api/upload/(${EVENT})/([0-9a-f]{24}\\.(?:jpg|mp4)
 const PICTURE = new RegExp(`^/p/(${EVENT})/([0-9a-f]{24}\\.(?:jpg|mp4))$`)
 const MAX_JPEG = 25 * 1024 * 1024
 const MAX_VIDEO = 60 * 1024 * 1024
-const MAX_JSON = 64 * 1024
+// DEC-036: one list holds every round of an event (~700 bytes each)
+const MAX_JSON = 2 * 1024 * 1024
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } })

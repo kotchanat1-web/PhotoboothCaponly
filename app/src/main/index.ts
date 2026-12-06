@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell, systemPreferences } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, screen, session, shell, systemPreferences } from 'electron'
 import { existsSync, mkdirSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { basename, join, resolve, sep } from 'node:path'
@@ -33,7 +33,7 @@ import { BuiltinTether } from './studio/builtinTether'
 import { EventBook, sharedPairing } from './studio/events'
 import { RemoteServer } from './studio/remote'
 import { Share } from './studio/share'
-import { renderSign } from './studio/sign'
+import { ALL_PHOTOS_LINES, renderSign } from './studio/sign'
 import { Studio } from './studio/studio'
 import { Tether } from './studio/tether'
 import { loadTemplates } from './templates'
@@ -132,6 +132,17 @@ function createPayment(): PaymentProvider {
   })
 }
 
+/** DEC-034/036: the booth's gallery pages; in event mode every round goes on the event's one page */
+const boothShare = new BoothShare({
+  // a PC that already has the guest page for events uses it for the booth too
+  ...(config.share.baseUrl ? config.share : config.studio.share),
+  sessionsDir,
+  edited: (path, e, max) => editor.photo(path, e, max),
+  motion: config.motion.enabled ? motionOf : undefined,
+  eventFile: config.mode === 'event' ? join(dataDir, 'event-page.json') : undefined,
+  logger
+})
+
 function createMachine(payment: PaymentProvider): BoothMachine {
   const camera: CameraDriver =
     builtin ??
@@ -153,14 +164,7 @@ function createMachine(payment: PaymentProvider): BoothMachine {
     templates: loaded.templates,
     looks: editor.looks.filter((l) => config.edit.looks.includes(l.id)),
     compose: (t, photos, out, edit) => composeLargePhotos(t, photos, out, editor.forPrint(edit)),
-    share: new BoothShare({
-      // a PC that already has the guest page for events uses it for the booth too
-      ...(config.share.baseUrl ? config.share : config.studio.share),
-      sessionsDir,
-      edited: (path, e, max) => editor.photo(path, e, max),
-      motion: config.motion.enabled ? motionOf : undefined,
-      logger
-    }),
+    share: boothShare,
     urls: {
       capture: (sessionId, file) => `booth://capture/${sessionId}/${file}`,
       print: (sessionId, file) => `booth://print/${sessionId}/${file}`,
@@ -189,6 +193,28 @@ async function motionOf(dir: string, s: { template: string; photos: string[]; ed
     dir,
     base: basename(dir)
   })
+}
+
+/** DEC-036: full screen on the first screen that is not the notebook's own; null when there is none */
+function openGuestWindow(): BrowserWindow | null {
+  const primary = screen.getPrimaryDisplay()
+  const other = screen.getAllDisplays().find((d) => d.id !== primary.id)
+  if (!other) return null
+  const w = new BrowserWindow({
+    x: other.bounds.x,
+    y: other.bounds.y,
+    width: other.bounds.width,
+    height: other.bounds.height,
+    fullscreen: true,
+    frame: false,
+    backgroundColor: '#000000',
+    autoHideMenuBar: true,
+    webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: false }
+  })
+  w.webContents.on('context-menu', (e) => e.preventDefault())
+  w.webContents.on('render-process-gone', (_e, d) => logger.log('error', 'window.crashed', { window: 'guest', reason: d.reason }))
+  logger.log('info', 'event.guest_screen', { width: other.bounds.width, height: other.bounds.height })
+  return w
 }
 
 /** DEC-031: the event that was made or opened last; from here on it is what config.studio says. */
@@ -312,10 +338,11 @@ async function main(): Promise<void> {
   rpc.attach(win.webContents)
 
   ipcMain.handle('app:mode', () => config.mode)
-  const load = async () => {
-    if (process.env['ELECTRON_RENDERER_URL']) await win.loadURL(process.env['ELECTRON_RENDERER_URL'])
-    else await win.loadFile(join(__dirname, '../renderer/index.html'))
+  const loadInto = async (w: BrowserWindow, hash = '') => {
+    if (process.env['ELECTRON_RENDERER_URL']) await w.loadURL(process.env['ELECTRON_RENDERER_URL'] + (hash ? `#${hash}` : ''))
+    else await w.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash } : undefined)
   }
+  const load = () => loadInto(win)
 
   if (studio && book) {
     studio.subscribe((s: StudioState) => {
@@ -433,8 +460,28 @@ async function main(): Promise<void> {
 
   const payment = createPayment()
   const machine = createMachine(payment)
+  // DEC-036: an event shows the live view to the guests on a second screen (HDMI); the notebook only controls.
+  // The camera then lives in the guest window (webcam frames, clips). No second screen = the notebook shows it.
+  const guest = config.mode === 'event' ? openGuestWindow() : null
+  if (guest) rpc.attach(guest.webContents)
   const push = (s: Snapshot) => {
-    if (!win.isDestroyed()) win.webContents.send('booth:snapshot', s)
+    for (const w of [win, guest]) if (w && !w.isDestroyed()) w.webContents.send('booth:snapshot', s)
+  }
+  if (config.mode === 'event') {
+    ipcMain.handle('event:info', () => ({ ...boothShare.event, guestScreen: guest !== null, rounds: boothShare.recentRounds() }))
+    ipcMain.handle('event:rename', (_e, name: string) => boothShare.renameEvent(String(name)))
+    ipcMain.handle('event:new', (_e, name: string) => boothShare.newEvent(String(name)))
+    ipcMain.handle('event:hide', (_e, id: string, hidden: boolean) => boothShare.setHidden(String(id), hidden === true))
+    ipcMain.handle('event:sign', async () => {
+      const ev = boothShare.event
+      if (!ev?.link) return 'ยังไม่ได้ตั้งเว็บรับรูป (share.baseUrl / studio.share.baseUrl)'
+      const dir = join(app.getPath('pictures'), 'Photobooth')
+      mkdirSync(dir, { recursive: true })
+      const file = join(dir, `qr-sign-${ev.code}.jpg`)
+      await writeFile(file, await renderSign(ev.name, ev.link, ALL_PHOTOS_LINES))
+      shell.showItemInFolder(file)
+      return null
+    })
   }
   machine.subscribe(push)
   ipcMain.handle('booth:get-snapshot', () => machine.snapshot)
@@ -453,6 +500,7 @@ async function main(): Promise<void> {
   })
 
   await load()
+  if (guest) await loadInto(guest, 'guest')
   if (cameraProgram) {
     cameraProgram.start()
     app.on('before-quit', () => cameraProgram.stop())

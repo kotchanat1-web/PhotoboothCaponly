@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { createCanvas, loadImage, type Canvas, type Image } from '@napi-rs/canvas'
 import type { PhotoEdit } from '../shared/edit'
 import { freeImages } from './compose'
@@ -25,6 +25,15 @@ export interface BoothShareDeps {
   fetch?: typeof fetch
   /** wait after a failed upload; doubles up to a minute */
   retryMs?: number
+  /** DEC-036 (event mode): every round goes on one page of the event, kept in this file; absent = a page per round */
+  eventFile?: string
+}
+
+/** DEC-036: the page of one event; a new event = a new code (and a new sign) */
+export interface EventPage {
+  code: string
+  name: string
+  started: string
 }
 
 interface Uploaded {
@@ -49,6 +58,8 @@ export interface SessionShare {
   /** pictures that could not be read: left out instead of holding up the page */
   skipped: string[]
   complete: boolean
+  /** DEC-036: a guest asked to take this round off the event page — its files are deleted online */
+  hidden?: boolean
 }
 
 const FILE = 'share.json'
@@ -65,9 +76,18 @@ export class BoothShare {
   private timer: ReturnType<typeof setTimeout> | null = null
   private failures = 0
   private readonly fetch: typeof fetch
+  private page: EventPage | null = null
 
   constructor(private d: BoothShareDeps) {
     this.fetch = d.fetch ?? ((...a) => fetch(...a))
+    if (d.eventFile) {
+      try {
+        this.page = JSON.parse(readFileSync(d.eventFile, 'utf8')) as EventPage
+      } catch {
+        this.page = null
+      }
+      if (!this.page?.code) this.newEvent('งาน')
+    }
     if (!this.enabled) return
     // sessions from before a restart that are not online yet, newest first (the customer may still be waiting)
     let dirs: string[] = []
@@ -89,7 +109,87 @@ export class BoothShare {
 
   /** openExternalBrowser=1: LINE opens the link in the phone's real browser, where saving pictures works. */
   link(code: string): string {
-    return `${this.d.baseUrl.replace(/\/+$/, '')}/${code}?openExternalBrowser=1#booth`
+    return `${this.d.baseUrl.replace(/\/+$/, '')}/${code}?openExternalBrowser=1#${this.page ? 'all' : 'booth'}`
+  }
+
+  /** DEC-036: the event's page (for the printed sign), or null when sharing is off / not an event */
+  get event(): (EventPage & { link: string | null }) | null {
+    return this.page ? { ...this.page, link: this.enabled ? this.link(this.page.code) : null } : null
+  }
+
+  /** DEC-036: start a new page — the old sign stops showing new rounds; its rounds stay on the old page */
+  newEvent(name: string): void {
+    if (!this.d.eventFile) return
+    this.page = { code: newCode(), name: name.trim().slice(0, 80) || 'งาน', started: new Date().toISOString() }
+    this.savePage()
+    this.d.logger.log('info', 'share.event_new', { name: this.page.name })
+  }
+
+  renameEvent(name: string): void {
+    if (!this.page) return
+    this.page = { ...this.page, name: name.trim().slice(0, 80) || this.page.name }
+    this.savePage()
+    // the page shows the name: publish again with the newest round
+    const newest = this.rounds()[0]
+    if (newest) {
+      const s = this.read(newest)
+      if (s) {
+        s.complete = false
+        this.write(newest, s)
+        this.queue.push(newest)
+        this.wake(true)
+      }
+    }
+  }
+
+  /** DEC-036: a guest does not want their round on the page; true when the round was found */
+  setHidden(sessionId: string, hidden: boolean): boolean {
+    const dir = join(this.d.sessionsDir, sessionId)
+    const s = this.read(dir)
+    if (!s || !this.page || s.code !== this.page.code) return false
+    s.hidden = hidden
+    s.complete = false
+    this.write(dir, s)
+    this.queue = [dir, ...this.queue.filter((q) => q !== dir)]
+    this.d.logger.log('info', 'share.round_hidden', { session: sessionId, hidden })
+    this.wake(true)
+    return true
+  }
+
+  /** DEC-036: the event's latest rounds for the operator (newest first) */
+  recentRounds(max = 30): { id: string; print: string; hidden: boolean; online: boolean }[] {
+    return this.rounds(true)
+      .slice(0, max)
+      .flatMap((dir) => {
+        const s = this.read(dir)
+        return s ? [{ id: basename(dir), print: s.print, hidden: !!s.hidden, online: !!s.files['print'] && !s.hidden }] : []
+      })
+  }
+
+  private savePage(): void {
+    try {
+      writeFileSync(`${this.d.eventFile}.tmp`, JSON.stringify(this.page))
+      renameSync(`${this.d.eventFile}.tmp`, this.d.eventFile!)
+    } catch (e) {
+      this.d.logger.log('error', 'share.save_failed', { error: String(e) })
+    }
+  }
+
+  /** folders of this event's rounds, newest first */
+  private rounds(withHidden = false): string[] {
+    if (!this.page) return []
+    let names: string[] = []
+    try {
+      names = readdirSync(this.d.sessionsDir).sort().reverse()
+    } catch {
+      return []
+    }
+    return names
+      .map((n) => join(this.d.sessionsDir, n))
+      .filter((dir) => {
+        const s = this.read(dir)
+        return s?.code === this.page!.code && (withHidden || !s.hidden)
+      })
   }
 
   /** After the print is made: remember what goes online and return the customer's link (null = sharing is off). */
@@ -98,7 +198,7 @@ export class BoothShare {
     const old = this.read(dir) // the same session composed again keeps its link
     const same = old && old.print === print && JSON.stringify(old.edit) === JSON.stringify(edit)
     const s: SessionShare = {
-      code: old?.code ?? Array.from({ length: 12 }, () => LETTERS[randomInt(LETTERS.length)]).join(''),
+      code: this.page?.code ?? old?.code ?? newCode(),
       salt: old?.salt ?? randomBytes(16).toString('hex'),
       edit,
       print,
@@ -162,8 +262,9 @@ export class BoothShare {
   private async sync(dir: string): Promise<void> {
     const s = this.read(dir)
     if (!s || s.complete) return
+    if (s.hidden) return this.takeDown(dir, s)
     await this.upload(dir, s, 'print', join(dir, s.print), null)
-    await this.publish(s)
+    await this.publish(s, dir)
     if (this.d.motion && s.template && !s.motion) {
       const started = Date.now()
       try {
@@ -179,28 +280,38 @@ export class BoothShare {
     }
     if (s.motion?.length) {
       for (const m of s.motion) await this.uploadMotion(dir, s, m)
-      await this.publish(s)
+      await this.publish(s, dir)
     }
     for (let i = 0; i < s.photos.length; i++) await this.upload(dir, s, `photo:${i + 1}`, join(dir, 'captures', s.photos[i]!), s.edit)
     s.complete = true
-    await this.publish(s)
+    await this.publish(s, dir)
     this.write(dir, s)
     this.d.logger.log('info', 'share.session_online', { session: dir.split(/[\\/]/).pop(), pictures: Object.keys(s.files).length })
   }
 
-  private async publish(s: SessionShare): Promise<void> {
-    const online = (keys: string[]) => keys.flatMap((k) => s.files[k] ?? [])
+  private async publish(s: SessionShare, dir?: string): Promise<void> {
+    if (this.page && dir) return this.publishEvent(s, dir)
+    const list = { event: '', queue: 1, kind: 'booth', ...onlineOf(s), complete: s.complete }
+    await this.request('PUT', s.code, 'q1.json', Buffer.from(JSON.stringify(list)))
+  }
+
+  /** DEC-036: every round of the event, newest first; this round as it is now, the others as saved */
+  private async publishEvent(s: SessionShare, dir: string): Promise<void> {
+    const rounds = this.rounds()
+    if (!rounds.includes(dir)) rounds.unshift(dir)
     const list = {
-      event: '',
+      event: this.page!.name,
       queue: 1,
-      kind: 'booth',
-      prints: online(['print']),
-      photos: online(s.photos.map((_, i) => `photo:${i + 1}`)),
-      videos: (s.motion ?? []).flatMap((m) => {
-        const f = s.files[`motion:${m.kind}`]
-        return f ? [{ ...f, kind: m.kind }] : []
+      kind: 'all',
+      rounds: rounds.flatMap((r) => {
+        const one = r === dir ? s : this.read(r)
+        if (!one || one.hidden) return []
+        const shown = onlineOf(one)
+        return shown.prints.length || shown.photos.length ? [{ id: r.split(/[\\/]/).pop()!, ...shown }] : []
       }),
-      complete: s.complete
+      prints: [],
+      photos: [],
+      complete: true // more rounds keep coming: the page looks again by itself
     }
     await this.request('PUT', s.code, 'q1.json', Buffer.from(JSON.stringify(list)))
   }
@@ -232,6 +343,19 @@ export class BoothShare {
     await this.request('PUT', s.code, file.s, small.bytes)
     await this.request('PUT', s.code, file.l, large)
     s.files[key] = file
+    this.write(dir, s)
+  }
+
+  /** DEC-036: off the page first, then the files themselves (not just hidden) */
+  private async takeDown(dir: string, s: SessionShare): Promise<void> {
+    await this.publish(s, dir)
+    for (const [key, file] of Object.entries(s.files)) {
+      await this.request('DELETE', s.code, file.s)
+      await this.request('DELETE', s.code, file.l)
+      delete s.files[key]
+      this.write(dir, s)
+    }
+    s.complete = true
     this.write(dir, s)
   }
 
@@ -267,13 +391,13 @@ export class BoothShare {
     this.write(dir, s)
   }
 
-  private async request(method: 'PUT', code: string, name: string, body: Buffer): Promise<void> {
+  private async request(method: 'PUT' | 'DELETE', code: string, name: string, body?: Buffer): Promise<void> {
     let res: Response
     try {
       res = await this.fetch(`${this.d.baseUrl.replace(/\/+$/, '')}/api/upload/${code}/${name}`, {
         method,
         headers: { Authorization: `Bearer ${this.d.key}` },
-        body: new Uint8Array(body),
+        body: body ? new Uint8Array(body) : undefined,
         signal: AbortSignal.timeout(REQUEST_MS)
       })
     } catch {
@@ -302,6 +426,21 @@ export class BoothShare {
     } catch (e) {
       this.d.logger.log('error', 'share.save_failed', { error: String(e) })
     }
+  }
+}
+
+const newCode = () => Array.from({ length: 12 }, () => LETTERS[randomInt(LETTERS.length)]).join('')
+
+/** what of a round is online, in page order */
+function onlineOf(s: SessionShare) {
+  const online = (keys: string[]) => keys.flatMap((k) => s.files[k] ?? [])
+  return {
+    prints: online(['print']),
+    photos: online(s.photos.map((_, i) => `photo:${i + 1}`)),
+    videos: (s.motion ?? []).flatMap((m) => {
+      const f = s.files[`motion:${m.kind}`]
+      return f ? [{ ...f, kind: m.kind }] : []
+    })
   }
 }
 

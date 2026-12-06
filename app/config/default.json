@@ -60,7 +60,7 @@
     "boothStep": true,
     "looksDir": ""
   },
-  "event": { "printCopies": 1 },
+  "event": { "printCopies": 1, "doneSec": 10 },
   "studio": {
     "eventId": "event1",
     "eventName": "Event",

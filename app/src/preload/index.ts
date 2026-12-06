@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { CameraInfo, EventSummary, EventSwitch, ExposureKey, PrinterInfo, PrintSize, RemoteInfo, ShareInfo, SwitchAction, SwitchInfo, StudioCommand, StudioResult, StudioState } from '../shared/studio'
-import type { BoothMode, RpcMethod, Snapshot, UiEvent } from '../shared/types'
+import type { BoothMode, EventInfo, RpcMethod, Snapshot, UiEvent } from '../shared/types'
 
 type RpcHandler = () => Promise<unknown>
 const handlers = new Map<RpcMethod, RpcHandler>()
@@ -57,6 +57,15 @@ const api = {
     return () => ipcRenderer.removeListener('booth:snapshot', fn)
   },
   send: (ev: UiEvent): void => ipcRenderer.send('booth:event', ev),
+  /** DEC-036: the event page, its sign and its latest rounds (event mode only) */
+  event: {
+    info: (): Promise<EventInfo> => ipcRenderer.invoke('event:info'),
+    rename: (name: string): Promise<void> => ipcRenderer.invoke('event:rename', name),
+    newEvent: (name: string): Promise<void> => ipcRenderer.invoke('event:new', name),
+    setHidden: (id: string, hidden: boolean): Promise<boolean> => ipcRenderer.invoke('event:hide', id, hidden),
+    /** writes the QR sign and shows it in Explorer; answers an error text or null */
+    saveSign: (): Promise<string | null> => ipcRenderer.invoke('event:sign')
+  },
   /** DEC-035: the live view recorded during the countdown before shot `shot` */
   saveClip: (shot: number, data: ArrayBuffer): Promise<void> => ipcRenderer.invoke('booth:clip', shot, data),
   handleRpc: (method: RpcMethod, h: RpcHandler): void => {

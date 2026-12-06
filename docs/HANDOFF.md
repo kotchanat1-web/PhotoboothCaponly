@@ -22,7 +22,8 @@
 - **ลบสิวแบบใหม่ + ลดรอยแดง + "ลบไฝด้วย" (CHG-027, DEC-033)** — ไฝไม่ถูกลบถ้าไม่เลือก; รูปหน้าจริงของ User ใช้ทดสอบในเครื่องเท่านั้น ห้าม commit
 - **QR รับรูปเฉพาะรอบของตู้ + รายงานยอดขาย `/admin` (CHG-029, DEC-034)** — deploy แล้ว (migration 0002/0003 remote, server, เว็บรับรูป) User ตั้ง `ADMIN_PASSWORD` แล้ว
 - **วิดีโอในกรอบ + ภาพเคลื่อนไหวสั้นของตู้ (CHG-030, DEC-035)** — ใช้ ffmpeg (เครื่องนี้ติดตั้งด้วย winget อยู่ใน PATH); เว็บรับรูปที่รับ .mp4 deploy แล้ว (2026-12-05); **ตัวติดตั้งยังไม่มี ffmpeg** — ถ้าจะแนบ: วาง `ffmpeg.exe` ที่ `app/vendor/ffmpeg/` + เพิ่มใน `extraResources` + ใส่สัญญาอนุญาตใน THIRD-PARTY (build "full" ของ winget เป็น GPL)
-- PRD v1.21, DEC-001..035
+- **งาน Event แบบใหม่ (CHG-031, DEC-036)** — ตั้ง `"mode": "event"`: notebook เลือกกรอบ ถ่าย พิมพ์ทันที, จอแขกบนจอที่สอง (HDMI) เปิดเอง, QR เดียวบนป้าย (ปุ่ม "ป้าย QR" บันทึกที่ `รูปภาพ\Photobooth\`), หน้าเว็บของงานอยู่ใน `%APPDATA%\photobooth\event-page.json`; **เว็บรับรูปเวอร์ชัน `#all` ยังไม่ deploy**; ยังไม่ได้ลองจอที่สอง กล้อง D7200 ปริ้นเตอร์จริง
+- PRD v1.22, DEC-001..036
 - Business rules (PRD หัวข้อ 4) ยังเป็นร่างเสนอ BR-01..07 — ยังไม่ล็อก 🔒 (โค้ดทำตามร่างไว้แล้ว: BR-01, BR-02, BR-05, BR-06)
 - เครื่องพัฒนา Windows ตอนนี้ (2026-12-04): `local.json` = โหมด `studio` งาน `demo`, โฟลเดอร์กล้อง `D:/EventPhotos/demo-camera`, รูปตัวอย่าง `D:/EventPhotos/demo-samples`; กลับโหมดตู้ = ลบ `"mode"`; เปิดโปรแกรมด้วย `start-photobooth.cmd`
 
@@ -39,7 +40,7 @@ node node_modules/electron/install.js   # ISS-002
 npm run build:camera                    # ต้องมี digiCamControl 2.1.7 ในเครื่องพัฒนา (CHG-021)
 npm run build:print                     # ตัวสั่งพิมพ์ (CHG-022)
 npm run build:face                      # ตัวหาใบหน้า (CHG-024)
-npm test                                # 279/279 (CHG-030, ต้องมี ffmpeg ใน PATH ไม่งั้นข้าม 3 ข้อ); server 35/35; gallery 8/8
+npm test                                # 284/284 (CHG-031, ต้องมี ffmpeg ใน PATH ไม่งั้นข้าม 3 ข้อ); server 35/35; gallery 8/8
 npm run dev
 ```
 - ต้องติดตั้ง Node.js LTS (x64) และ Git for Windows ก่อน (เครื่องนี้: Node v22.23.2, npm 12.0.2)
@@ -61,6 +62,7 @@ npm run dev         # เปิดแอป
 - ปริ้นเตอร์จำลองคัดลอกไฟล์ตามจำนวนใบไปที่ `.../photobooth/mock-printer/`
 
 ## ทำเสร็จรอบล่าสุด
+- CHG-031: งาน Event แบบใหม่ notebook คุม จอแขก พิมพ์ทันที QR เดียวข้างตู้ (เว็บรับรูปยังไม่ deploy)
 - CHG-030: วิดีโอในกรอบ + ภาพเคลื่อนไหวสั้นของตู้ จากไลฟ์วิวช่วงนับถอยหลัง (เว็บรับรูป deploy แล้ว)
 - CHG-029: QR รับรูปเฉพาะรอบของตู้, รายงานยอดขายรายเดือนหักค่าธรรมเนียมจริง (deploy แล้ว)
 - CHG-028: Omise test mode ครบวงจร (webhook จริงผ่าน); เครื่องพัฒนาตอนนี้เป็นโหมดตู้ + ปริ้นเตอร์จำลอง

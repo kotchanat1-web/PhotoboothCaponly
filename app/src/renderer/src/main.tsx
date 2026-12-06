@@ -9,7 +9,10 @@ window.addEventListener('wheel', (e) => e.ctrlKey && e.preventDefault(), { passi
 async function page() {
   // no bridge = not inside the program: an iPad opened the page over Wi-Fi (DEC-022)
   if (!('booth' in window)) return (await import('./studio/FrameApp')).FrameApp
-  return (await window.booth.getMode()) === 'studio' ? (await import('./studio/StudioApp')).StudioApp : (await import('./App')).App
+  const mode = await window.booth.getMode()
+  if (mode === 'studio') return (await import('./studio/StudioApp')).StudioApp
+  if (mode === 'event') return (await import('./event/EventApp')).EventApp // DEC-036
+  return (await import('./App')).App
 }
 
 void page().then((Page) => createRoot(document.getElementById('root')!).render(<Page />))

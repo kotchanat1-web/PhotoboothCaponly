@@ -39,6 +39,10 @@
       .photos { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 12px; align-items: end; }
       .photos figure { margin: 0; }
       figure button { margin-top: 10px; }
+      .round { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 26px; }
+      .round h2 { margin: 0 0 10px; font-size: 17px; color: var(--soft); }
+      .round .prints img { width: auto; max-width: 100%; max-height: 72vh; margin: 0 auto; }
+      .round .videos, .round .photos { margin-top: 12px; }
       .photos button, .videos button { min-height: 46px; padding: 8px 10px; background: var(--card); color: var(--red); box-shadow: inset 0 0 0 1px var(--line); }
     </style>
   </head>
@@ -64,6 +68,7 @@
         <div class="videos" id="videos"></div>
         <h2 id="photosTitle">รูปเดี่ยว</h2>
         <div class="photos" id="photos"></div>
+        <div id="rounds"></div>
         <div class="note" id="more" role="status" hidden>ยังมีรูปกำลังขึ้น เปิดหน้านี้ไว้ รูปจะแสดงเอง</div>
         <p class="soft" style="margin-top: 30px">บันทึกรูปไว้ในมือถือ รูปบนเว็บจะถูกลบหลัง 30 วัน ถ้าไม่ต้องการให้รูปอยู่บนเว็บ แจ้งทีมงานที่จุดถ่ายรูปได้เลย</p>
         <button class="quiet" id="again">ใส่เลขคิวอื่น</button>
@@ -80,8 +85,10 @@
       let tries = 0
       let shown = ''
       // a booth link (#booth) is one customer's own page: no queue number to type or show (DEC-034)
-      const booth = location.hash === '#booth'
-      const whose = (queue) => (booth ? 'ของคุณ' : 'ของคิว ' + pad(queue))
+      // DEC-036: #all = every round of an event on one page, newest first (the sign next to the booth)
+      const all = location.hash === '#all'
+      const booth = location.hash === '#booth' || all
+      const whose = (queue) => (all ? 'ในงาน' : booth ? 'ของคุณ' : 'ของคิว ' + pad(queue))
 
       const pad = (n) => String(n).padStart(3, '0')
       const url = (id) => '/p/' + event + '/' + id
@@ -111,6 +118,11 @@
         if (queue !== current) return
         $('go').disabled = false
         if (list) show(list)
+        if (all && list) {
+          // new rounds keep coming while the event runs: look again, without a limit
+          timer = setTimeout(() => again(queue), WAIT_MS + Math.random() * 5000)
+          return
+        }
         if (list && list.complete) return
         if (++tries >= MAX_TRIES) {
           if (!shown) say('ยังไม่พบรูป' + whose(queue) + (booth ? ' เปิดลิงก์นี้ใหม่อีกครั้งภายหลัง' : ' สอบถามทีมงานที่จุดถ่ายรูป หรือกดดูรูปอีกครั้ง'))
@@ -137,6 +149,14 @@
         $('event').textContent = list.event || ''
         $('title').textContent = 'รูป' + whose(list.queue)
         $('again').hidden = booth
+        if (all) {
+          $('title').textContent = list.event || 'รูปในงาน'
+          $('event').textContent = 'รูปล่าสุดอยู่บนสุด'
+          rounds(list.rounds || [])
+          $('photosTitle').hidden = true
+          $('more').hidden = true
+          return
+        }
         fill($('prints'), list.prints, 'framed')
         fill($('videos'), list.videos || [], 'video')
         $('videosTitle').hidden = !(list.videos || []).length
@@ -145,8 +165,47 @@
         $('more').hidden = !!list.complete
       }
 
+      /** DEC-036: one block per round, kept while it is on the list so nothing loads twice */
+      function rounds(list) {
+        const box = $('rounds')
+        const old = new Map([...box.children].map((s) => [s.dataset.id, s]))
+        if (!list.length) say('ยังไม่มีรูปในงาน หน้านี้จะแสดงรูปเองเมื่อถ่ายแล้ว')
+        else say('')
+        box.replaceChildren(
+          ...list.map((r) => {
+            let s = old.get(r.id)
+            if (!s) {
+              s = document.createElement('section')
+              s.className = 'round'
+              s.dataset.id = r.id
+              const h = document.createElement('h2')
+              h.textContent = 'ถ่ายเวลา ' + r.id.slice(8, 10) + ':' + r.id.slice(10, 12) + ' น.'
+              const prints = document.createElement('div')
+              prints.className = 'prints'
+              const videos = document.createElement('div')
+              videos.className = 'videos'
+              const photos = document.createElement('div')
+              photos.className = 'photos'
+              s.append(h, prints, videos, photos)
+            }
+            const [, prints, videos, photos] = s.children
+            const name = 'photobooth-' + r.id.slice(8, 12)
+            fill(prints, r.prints, 'framed', name)
+            fill(videos, r.videos || [], 'video', name)
+            fill(photos, r.photos, 'photo', name)
+            return s
+          })
+        )
+      }
+
+      /** many videos on one page: only the ones on screen play */
+      const watcher =
+        'IntersectionObserver' in window
+          ? new IntersectionObserver((seen) => seen.forEach((e) => (e.isIntersecting ? e.target.play().catch(() => {}) : e.target.pause())))
+          : null
+
       /** Keeps pictures that are already on the page, so nothing flickers or loads twice. */
-      function fill(box, pictures, kind) {
+      function fill(box, pictures, kind, prefixFor) {
         const old = new Map([...box.children].map((f) => [f.dataset.id, f]))
         box.replaceChildren(
           ...pictures.map((p, i) => {
@@ -156,11 +215,12 @@
             f.dataset.id = p.l
             const b = document.createElement('button')
             b.type = 'button'
-            const prefix = booth ? 'photobooth' : 'queue' + pad(current)
+            const prefix = prefixFor || (booth ? 'photobooth' : 'queue' + pad(current))
             if (kind === 'video') {
               // DEC-035: plays by itself with no sound, like a GIF; the poster shows until it starts
               const v = document.createElement('video')
-              Object.assign(v, { muted: true, loop: true, autoplay: true, playsInline: true, preload: 'auto', width: p.w, height: p.h })
+              Object.assign(v, { muted: true, loop: true, autoplay: !all, playsInline: true, preload: all ? 'none' : 'auto', width: p.w, height: p.h })
+              if (all && watcher) watcher.observe(v)
               v.setAttribute('playsinline', '')
               v.setAttribute('aria-label', p.kind === 'gif' ? 'ภาพเคลื่อนไหวสั้น' : 'วิดีโอในกรอบ')
               v.poster = url(p.s)
@@ -174,6 +234,7 @@
             img.width = p.w
             img.height = p.h
             img.alt = (kind === 'framed' ? 'รูปใส่กรอบ ' : 'รูปเดี่ยว ') + (i + 1)
+            if (all) img.loading = 'lazy'
             let failed = 0
             img.onerror = () => {
               // a busy mobile network drops single pictures: try again by itself, a little later each time

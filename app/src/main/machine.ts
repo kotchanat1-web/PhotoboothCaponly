@@ -65,6 +65,8 @@ export class BoothMachine {
   private readonly offered: TemplateDef[]
   /** frame size reported by the camera at the last device check (webcam/mock) */
   private cameraSize: { w: number; h: number } | null = null
+  /** DEC-036: event mode starts with the operator's frame; it is used once the devices are ready */
+  private pendingTemplate: string | null = null
 
   constructor(private d: MachineDeps) {
     this.now = d.now ?? Date.now
@@ -150,6 +152,8 @@ export class BoothMachine {
       return
     }
 
+    if (this.d.config.mode === 'event' && this.operatorEvent(s, ev)) return
+
     switch (s) {
       case 'Idle':
         if (ev.type === 'TOUCH') this.enter('CheckDevices')
@@ -203,6 +207,25 @@ export class BoothMachine {
         // states driven by timers/async work ignore UI events
         break
     }
+  }
+
+  /**
+   * DEC-036: the event operator (notebook) picks a frame to start a round — also while the last print is on the
+   * guest screen — and may cancel a round before the shutter or between shots. Returns true when handled.
+   */
+  private operatorEvent(s: StateName, ev: UiEvent): boolean {
+    if (ev.type === 'START_WITH_TEMPLATE') {
+      if (!this.templateExists(ev.id) || !(s === 'Idle' || s === 'ShowQR' || s === 'DeviceError' || s === 'Error')) return true
+      if (s !== 'Idle') this.endSession(s === 'ShowQR' ? 'completed' : 'cancelled', 'operator started the next round')
+      this.pendingTemplate = ev.id
+      this.enter('CheckDevices')
+      return true
+    }
+    if (ev.type === 'CANCEL_SESSION') {
+      if (['SelectTemplate', 'Instruction', 'Countdown', 'Review', 'SelectFilter', 'DeviceError', 'Error'].includes(s)) this.endSession('cancelled', 'operator cancelled')
+      return true
+    }
+    return false
   }
 
   // ---------------------------------------------------------------- states
@@ -269,8 +292,11 @@ export class BoothMachine {
     this.snap = { ...this.snap, session: { sessionId: rec.sessionId, templateId: null, shotsTotal: 0, shotIndex: 0, captures: [], printUrl: null, copies: 0, retakesLeft: 0, shareLink: null } }
     void this.relay('sessionActive', true)
 
+    const picked = this.pendingTemplate
+    this.pendingTemplate = null
     if (this.d.config.mode === 'kiosk') this.enter('SelectPayment')
-    else this.enter('SelectTemplate') // MODE-3: event mode skips payment (details pending User)
+    else if (picked && this.templateExists(picked)) this.chooseTemplate(picked, 'operator')
+    else this.enter('SelectTemplate') // MODE-3: event mode skips payment
   }
 
   /** CAM-7: if the camera is missing, power-cycle it via relay CH4 and retry. */
@@ -402,11 +428,16 @@ export class BoothMachine {
     this.endSession('cancelled', `payment ${reason}`)
   }
 
+  /** DEC-036: the event operator retakes as often as needed */
+  private get maxRetakes(): number {
+    return this.d.config.mode === 'event' ? 99 : this.d.config.capture.maxRetakes
+  }
+
   private templateExists(id: string): boolean {
     return this.offered.some((t) => t.id === id)
   }
 
-  private chooseTemplate(id: string, by: 'customer' | 'timeout'): void {
+  private chooseTemplate(id: string, by: 'customer' | 'timeout' | 'operator'): void {
     const t = this.offered.find((x) => x.id === id)
     if (!t || !this.record) return
     this.record.templateId = t.id
@@ -434,7 +465,7 @@ export class BoothMachine {
   private beginShot(index: number): void {
     this.shotAttempt = 0
     this.retakesUsed = 0
-    this.snap = { ...this.snap, session: { ...this.snap.session!, shotIndex: index, retakesLeft: this.d.config.capture.maxRetakes } }
+    this.snap = { ...this.snap, session: { ...this.snap.session!, shotIndex: index, retakesLeft: this.maxRetakes } }
     this.enter('Countdown')
   }
 
@@ -449,7 +480,7 @@ export class BoothMachine {
   private retakeShot(): void {
     const rec = this.record
     const sv = this.snap.session
-    if (!rec || !sv || this.retakesUsed >= this.d.config.capture.maxRetakes) return
+    if (!rec || !sv || this.retakesUsed >= this.maxRetakes) return
     const idx = sv.shotIndex - 1
     const fileName = rec.captures[idx]
     if (!fileName) return
@@ -465,7 +496,7 @@ export class BoothMachine {
     const captures = [...sv.captures]
     captures[idx] = ''
     this.shotAttempt = 0
-    this.snap = { ...this.snap, session: { ...sv, captures, retakesLeft: this.d.config.capture.maxRetakes - this.retakesUsed } }
+    this.snap = { ...this.snap, session: { ...sv, captures, retakesLeft: this.maxRetakes - this.retakesUsed } }
     this.enter('Countdown')
   }
 
@@ -564,6 +595,11 @@ export class BoothMachine {
       Error: t.error,
       DeviceError: t.deviceError
     }
+    if (this.d.config.mode === 'event') {
+      // DEC-036: the operator decides when to shoot and which shot to keep; the finished print stays a short while
+      if (state === 'SelectTemplate' || state === 'Instruction' || state === 'Review') return null
+      if (state === 'ShowQR') return this.d.config.event.doneSec * 1000
+    }
     const sec = map[state]
     return sec === undefined ? null : sec * 1000
   }
@@ -644,7 +680,8 @@ export class BoothMachine {
 
   private finishCapture(): void {
     this.note('capture.done', `${this.record?.captures.length ?? 0} shots`)
-    this.enter(this.d.config.edit.boothStep ? 'SelectFilter' : 'Compose')
+    // DEC-036: events print with the event's own settings, no step in between
+    this.enter(this.d.config.edit.boothStep && this.d.config.mode === 'kiosk' ? 'SelectFilter' : 'Compose')
   }
 
   /** PRN-4: kiosk prints what was paid for; event prints config.event.printCopies (MODE-3 pending User). */

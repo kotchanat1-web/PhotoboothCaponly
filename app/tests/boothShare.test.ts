@@ -30,9 +30,10 @@ async function setup() {
   const online = new Map<string, Uint8Array>()
   const edits: PhotoEdit[] = []
   const logger = new MemoryLogger()
-  const make = (motion?: ConstructorParameters<typeof BoothShare>[0]['motion']) =>
+  const make = (motion?: ConstructorParameters<typeof BoothShare>[0]['motion'], eventFile?: string) =>
     new BoothShare({
       motion,
+      eventFile,
       baseUrl: 'https://g.test/',
       key: 'secret',
       sessionsDir: root,
@@ -49,7 +50,9 @@ async function setup() {
         if (net.mode === 'offline') throw new TypeError('fetch failed')
         if (net.mode === 'old' && url.endsWith('.mp4')) return new Response('{}', { status: 405 })
         expect(new Headers(init.headers).get('Authorization')).toBe('Bearer secret')
-        online.set(url.replace('https://g.test/api/upload/', ''), init.body as Uint8Array)
+        const name = url.replace('https://g.test/api/upload/', '')
+        if (init.method === 'DELETE') online.delete(name)
+        else online.set(name, init.body as Uint8Array)
         return new Response('{}')
       }) as typeof fetch
     })
@@ -143,6 +146,38 @@ describe('DEC-034: each booth session gets its own page', () => {
     expect(t.page(code)).toMatchObject({ videos: [] })
     expect(t.page(code).photos).toHaveLength(2)
     expect(t.logger.entries.some((e) => e.event === 'share.motion_failed')).toBe(true)
+  })
+
+  it('DEC-036: an event puts every round on one page, newest first; a round can be taken off', async () => {
+    const t = await setup()
+    const second = join(t.root, '20261205120500')
+    mkdirSync(join(second, 'captures'), { recursive: true })
+    writeFileSync(join(second, 'print4x6.jpg'), readFileSync(join(t.dir, 'print4x6.jpg')))
+    writeFileSync(join(second, 'captures', '01.jpg'), readFileSync(join(t.dir, 'captures', '01.jpg')))
+    const eventFile = join(t.root, 'event.json')
+    const share = t.make(undefined, eventFile)
+    const code = share.event!.code
+    expect(share.event!.link).toBe(`https://g.test/${code}?openExternalBrowser=1#all`)
+    share.start(t.dir, 'print4x6.jpg', ['01.jpg', '02.jpg'], EDIT)
+    await vi.waitFor(() => expect(t.page(code)?.rounds).toHaveLength(1))
+    share.start(second, 'print4x6.jpg', ['01.jpg'], EDIT)
+    await vi.waitFor(() => expect(t.page(code)?.rounds?.[0]?.photos).toHaveLength(1))
+    const page = t.page(code)
+    expect(page).toMatchObject({ kind: 'all', event: 'งาน' })
+    expect(page.rounds.map((r: { id: string }) => r.id)).toEqual(['20261205120500', '20261205120000'])
+    expect(page.rounds[1].photos).toHaveLength(2)
+    expect(share.recentRounds().map((r) => r.id)).toEqual(['20261205120500', '20261205120000'])
+
+    const files = [...t.online.keys()].filter((k) => !k.endsWith('.json'))
+    expect(share.setHidden('20261205120000', true)).toBe(true)
+    await vi.waitFor(() => expect(t.page(code).rounds).toHaveLength(1))
+    await vi.waitFor(() => expect([...t.online.keys()].filter((k) => !k.endsWith('.json')).length).toBe(files.length - 3 * 2))
+
+    // the program opened again: same event page; a new event gets a new code
+    expect(t.make(undefined, eventFile).event!.code).toBe(code)
+    share.newEvent('งานแต่ง')
+    expect(share.event).toMatchObject({ name: 'งานแต่ง' })
+    expect(share.event!.code).not.toBe(code)
   })
 
   it('without a gallery address there is no link', async () => {

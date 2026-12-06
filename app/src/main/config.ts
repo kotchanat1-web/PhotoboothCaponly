@@ -76,7 +76,8 @@ export interface BoothConfig {
    */
   edit: { looks: string[]; smooth: PhotoEdit['smooth']; blemish: boolean; boothStep: boolean; looksDir: string }
   /** MODE-3 details pending User — prints per session in event mode (M1-2 Q2) */
-  event: { printCopies: number }
+  /** DEC-036: doneSec = how long the finished print stays on the guest screen */
+  event: { printCopies: number; doneSec: number }
   /**
    * mode "studio" (DEC-020): camera software saves JPEGs into inputDir; eventId = folder name of this event's data.
    * The three are only the first event: others are made on the screen and replace them at start (DEC-031).
@@ -194,6 +195,7 @@ export function validateConfig(c: BoothConfig): string[] {
   }
 
   if (!Number.isInteger(c.event.printCopies) || c.event.printCopies < 1) errors.push('event.printCopies must be an integer >= 1')
+  if (typeof c.event.doneSec !== 'number' || c.event.doneSec < 1) errors.push('event.doneSec must be a number >= 1')
   // templates are loaded from paths.templatesDir (templates.ts); ids = folder names, unique by construction (DEC-012)
   return errors
 }

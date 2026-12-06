@@ -116,6 +116,20 @@ export type UiEvent =
   | { type: 'ACCEPT_EDIT' }
   | { type: 'FINISH' }
   | { type: 'DEV_SIMULATE_PAID' }
+  /** DEC-036, event mode: the operator starts a round with this frame / stops the round */
+  | { type: 'START_WITH_TEMPLATE'; id: string }
+  | { type: 'CANCEL_SESSION' }
+
+/** DEC-036: event mode — the page every round goes on */
+export interface EventInfo {
+  code?: string
+  name?: string
+  /** the address on the printed sign; null = no gallery set */
+  link?: string | null
+  /** a second screen shows the live view to the guests */
+  guestScreen: boolean
+  rounds: { id: string; print: string; hidden: boolean; online: boolean }[]
+}
 
 /** Requests main sends to the renderer (camera frames come from the live view in the UI). */
 export type RpcMethod = 'camera:probe' | 'camera:grab'

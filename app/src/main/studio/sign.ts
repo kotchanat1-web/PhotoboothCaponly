@@ -11,7 +11,20 @@ export function qrGrid(text: string): boolean[][] {
 }
 
 /** 4x6 inch sign (600 dpi) for the photo spot: event name, QR code, what to do. */
-export async function renderSign(eventName: string, link: string): Promise<Buffer> {
+const QUEUE_LINES: [string, string, string] = [
+  'แล้วใส่เลขคิวที่ได้จากช่างภาพ',
+  'ผู้ที่ใส่เลขคิวเดียวกันจะเห็นรูปของคิวนั้นได้',
+  'ไม่ต้องการให้รูปอยู่บนเว็บ แจ้งทีมงานได้เลย'
+]
+
+/** DEC-036: the event page of the booth-style event has every round on it, newest first */
+export const ALL_PHOTOS_LINES: [string, string, string] = [
+  'รูปล่าสุดอยู่บนสุด กดบันทึกรูปของคุณ',
+  'ทุกคนที่สแกนจะเห็นรูปทุกรอบในงานนี้ เก็บไว้ 30 วัน',
+  'ไม่ต้องการให้รูปอยู่บนเว็บ แจ้งทีมงานได้เลย'
+]
+
+export async function renderSign(eventName: string, link: string, lines: [string, string, string] = QUEUE_LINES): Promise<Buffer> {
   const W = 2400
   const H = 3600
   const c = createCanvas(W, H)
@@ -38,8 +51,8 @@ export async function renderSign(eventName: string, link: string): Promise<Buffe
   x.fillStyle = '#000'
   grid.forEach((row, r) => row.forEach((dark, k) => dark && x.fillRect(left + k * cell, top + r * cell, cell, cell)))
 
-  line('แล้วใส่เลขคิวที่ได้จากช่างภาพ', top + size + 300, 150)
-  line('ผู้ที่ใส่เลขคิวเดียวกันจะเห็นรูปของคิวนั้นได้', top + size + 520, 92, '#77605f', 'normal')
-  line('ไม่ต้องการให้รูปอยู่บนเว็บ แจ้งทีมงานได้เลย', top + size + 660, 92, '#77605f', 'normal')
+  line(lines[0], top + size + 300, 150)
+  line(lines[1], top + size + 520, 92, '#77605f', 'normal')
+  line(lines[2], top + size + 660, 92, '#77605f', 'normal')
   return c.encode('jpeg', 95)
 }
