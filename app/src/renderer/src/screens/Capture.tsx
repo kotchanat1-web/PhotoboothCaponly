@@ -38,7 +38,7 @@ export function CaptureStage({ s }: { s: Snapshot }) {
   useCountdownClip(s)
   return (
     <div className="capture">
-      <LiveView cfg={s.liveView} />
+      <LiveView cfg={s.liveView} guide={sv.slotAspects?.[Math.max(1, sv.shotIndex) - 1]} />
       <div className="shot-counter">
         {t.shot} {sv.shotIndex}/{sv.shotsTotal}
       </div>

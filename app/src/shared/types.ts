@@ -65,6 +65,8 @@ export interface SessionView {
   retakesLeft: number
   /** DEC-034: this customer's own page with the pictures; null = no QR */
   shareLink: string | null
+  /** DEC-051: width ÷ height of each photo's place in the frame (photo 1 first): the part of the live view that is kept */
+  slotAspects?: number[]
 }
 
 export interface ErrorView {

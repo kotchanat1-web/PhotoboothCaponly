@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { pickVideoDevice, rotatedSize, type Rotation } from '../../shared/camera'
 import { LookMapper } from './toneMap'
 import type { Snapshot } from '../../shared/types'
+import { keptPart } from '../../shared/guide'
 
 type LiveViewConfig = Snapshot['liveView']
 
@@ -225,8 +226,41 @@ function drawMock(ctx: CanvasRenderingContext2D, t: number): void {
   ctx.fillText(new Date().toLocaleTimeString(), MOCK_W / 2, MOCK_H * 0.86)
 }
 
-export function LiveView({ cfg }: { cfg: LiveViewConfig }) {
+/** DEC-051: dims what will be cut off and outlines what goes into the frame; drawn on its own layer, never on the photo/clip */
+function drawGuide(over: HTMLCanvasElement, live: HTMLCanvasElement, aspect: number | undefined): void {
+  if (over.width !== live.width || over.height !== live.height) {
+    over.width = live.width
+    over.height = live.height
+  }
+  const g = over.getContext('2d')!
+  g.clearRect(0, 0, over.width, over.height)
+  if (!aspect || !over.width || !over.height) return
+  const k = keptPart(over.width, over.height, aspect)
+  if (k.w >= over.width - 1 && k.h >= over.height - 1) return // the whole frame is used
+  g.fillStyle = 'rgba(0,0,0,0.55)'
+  g.fillRect(0, 0, over.width, over.height)
+  g.clearRect(k.x, k.y, k.w, k.h)
+  const line = Math.max(2, Math.round(over.width / 400))
+  g.strokeStyle = 'rgba(255,255,255,0.9)'
+  g.lineWidth = line
+  g.strokeRect(k.x + line / 2, k.y + line / 2, k.w - line, k.h - line)
+}
+
+export function LiveView({ cfg, guide }: { cfg: LiveViewConfig; guide?: number }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const overRef = useRef<HTMLCanvasElement>(null)
+  const guideRef = useRef(guide)
+  guideRef.current = guide
+  // DEC-051: the guide follows the live canvas size (set by whichever source draws it)
+  useEffect(() => {
+    let raf = 0
+    const loop = () => {
+      if (canvasRef.current && overRef.current) drawGuide(overRef.current, canvasRef.current, guideRef.current)
+      raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [])
   // DEC-043: read every frame, so a new target does not restart the frame loop
   const lookRef = useRef(cfg.look)
   lookRef.current = cfg.look
@@ -314,5 +348,10 @@ export function LiveView({ cfg }: { cfg: LiveViewConfig }) {
     }
   }, [cfg.source])
 
-  return <canvas ref={canvasRef} className="liveview" style={{ transform: cfg.mirror ? 'scaleX(-1)' : undefined }} />
+  return (
+    <div className="liveview-wrap">
+      <canvas ref={canvasRef} className="liveview" style={{ transform: cfg.mirror ? 'scaleX(-1)' : undefined }} />
+      <canvas ref={overRef} className="liveview liveview-guide" />
+    </div>
+  )
 }

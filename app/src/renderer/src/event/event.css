@@ -74,3 +74,4 @@
 .ev-editpreview figure { margin: 0; flex: 1; text-align: center; }
 .ev-editpreview img { width: 100%; max-height: 360px; object-fit: contain; border-radius: 6px; background: #000; }
 .ev-editpreview figcaption { color: #aaa; font-size: 13px; margin-top: 4px; }
+.ev-operator button.ev-test.ev-test-now { background: #f0b400; color: #111; font-weight: 700; }

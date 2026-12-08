@@ -56,7 +56,7 @@ function CameraPane({ s, guest }: { s: Snapshot; guest: boolean }) {
   const printing = s.state === 'Compose' || s.state === 'Print' || s.state === 'ShowQR'
   return (
     <div className="ev-camera">
-      <LiveView cfg={s.liveView} />
+      <LiveView cfg={s.liveView} guide={guideFor(s)} />
       {sv && sv.shotsTotal > 0 && !printing && (
         <div className="ev-shot">
           รูปที่ {Math.max(1, sv.shotIndex)}/{sv.shotsTotal}
@@ -80,6 +80,13 @@ function CameraPane({ s, guest }: { s: Snapshot; guest: boolean }) {
       {guest && !printing && guestCaption(s) && <p className="ev-caption">{guestCaption(s)}</p>}
     </div>
   )
+}
+
+/** DEC-051: while a round is being shot, the part of the live view that goes into this photo's place in the frame */
+function guideFor(s: Snapshot): number | undefined {
+  const sv = s.session
+  if (!sv?.slotAspects || !['Instruction', 'Countdown', 'Shooting'].includes(s.state)) return undefined
+  return sv.slotAspects[Math.max(1, sv.shotIndex) - 1]
 }
 
 function guestCaption(s: Snapshot): string {
@@ -221,8 +228,8 @@ function CameraBar({ s }: { s: Snapshot }) {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [test, setTest] = useState<TestShot | 'busy' | null>(null)
-  const autoTest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(autoTest.current), [])
+  // DEC-050: settings changed since the last test shot → the operator presses "ถ่ายทดสอบแสง" when done (never shot by itself)
+  const [changed, setChanged] = useState(false)
   const free = s.state === 'Idle' || s.state === 'ShowQR' || s.state === 'DeviceError' || s.state === 'Error'
   const run = async (job: () => Promise<TestShot | string>) => {
     setTest('busy')
@@ -231,7 +238,10 @@ function CameraBar({ s }: { s: Snapshot }) {
     if (typeof r === 'string') {
       setNote(r)
       setTest(null)
-    } else setTest(r)
+    } else {
+      setTest(r)
+      setChanged(false)
+    }
     await window.booth.event.camera().then(setCam)
   }
   const testShot = () => run(() => window.booth.event.testShot())
@@ -256,11 +266,8 @@ function CameraBar({ s }: { s: Snapshot }) {
     await new Promise((r) => setTimeout(r, 400))
     await window.booth.event.camera().then(setCam)
     setBusy(false)
-    // DEC-044: one test shot after the settings change, so the live view shows what they give (several changes → one shot)
-    if (!err && s.liveView.simulate !== false) {
-      clearTimeout(autoTest.current)
-      autoTest.current = setTimeout(() => void testShot(), 1500)
-    }
+    // DEC-050: no shot by itself (it fired while the operator was still setting); the button asks for one instead
+    if (!err) setChanged(true)
   }
   const settings = cam?.settings ?? {}
   const can = (k: CameraSettingKey) => !!settings[k] && settings[k]!.enabled !== false && settings[k]!.values.length > 0
@@ -290,7 +297,8 @@ function CameraBar({ s }: { s: Snapshot }) {
         <input type="checkbox" checked={s.liveView.simulate !== false} onChange={(e) => void window.booth.event.simulate(e.target.checked)} />
         <span>ภาพจำลองแสง{s.liveView.simulate !== false && !s.liveView.look ? ' (รอถ่ายทดสอบ 1 รูป)' : ''}</span>
       </label>
-      <button className="ev-test" disabled={!free || busy || test === 'busy'} onClick={() => void testShot()}>
+      {changed && test !== 'busy' && <span className="ev-note">ตั้งเสร็จแล้วกด "ถ่ายทดสอบแสง" เพื่อให้ภาพจำลองแสงตรงกับค่าใหม่</span>}
+      <button className={changed ? 'ev-test ev-test-now' : 'ev-test'} disabled={!free || busy || test === 'busy'} onClick={() => void testShot()}>
         {test === 'busy' ? 'กำลังถ่ายทดสอบ…' : 'ถ่ายทดสอบแสง'}
       </button>
       <button className="ev-test" disabled={!free || busy || test === 'busy'} onClick={() => void autoExposure()} title="ถ่ายทดสอบแล้วปรับค่ากล้องเอง จนหน้าคนสว่างพอดี (ไม่เกิน 4 รูป)">

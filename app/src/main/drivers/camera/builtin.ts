@@ -72,6 +72,11 @@ export class BuiltinCamera implements CameraDriver {
     keepChoice(this.o, key, value)
   }
 
+  /** DEC-050: a vendor setting by PTP code (hex dump); with a value, written first as one byte */
+  async prop(code: number, value?: number): Promise<{ desc: string | null; value: string | null; descError: number; valueError: number }> {
+    return this.o.program.request('prop', value === undefined ? { code } : { code, value }, 6000)
+  }
+
   /** A paid customer is waiting: a new camera program, then wait for the camera. */
   async recover(): Promise<CameraStatus> {
     this.o.program.restart('shot failed')

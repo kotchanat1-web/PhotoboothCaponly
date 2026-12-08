@@ -36,6 +36,7 @@ execFileSync(
     '/codepage:65001',
     `/lib:${join(net, 'WPF')}`,
     `/r:${join(out, 'CameraControl.Devices.dll')}`,
+    `/r:${join(out, 'PortableDeviceLib.dll')}`,
     '/r:WindowsBase.dll',
     '/r:PresentationCore.dll',
     '/r:System.Web.Extensions.dll',

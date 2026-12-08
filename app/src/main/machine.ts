@@ -508,7 +508,7 @@ export class BoothMachine {
     this.snap = {
       ...this.snap,
       selectedTemplateId: t.id,
-      session: { ...this.snap.session!, templateId: t.id, shotsTotal: t.photos.length, shotIndex: 0, captures: [] }
+      session: { ...this.snap.session!, templateId: t.id, shotsTotal: t.photos.length, shotIndex: 0, captures: [], slotAspects: t.photos.map((p) => p.w / p.h) }
     }
     this.enter('Instruction')
   }

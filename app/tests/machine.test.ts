@@ -714,3 +714,13 @@ describe('DEC-046 every photo of an event edited the same way', () => {
     expect(ctx.m.snapshot.edit.smooth).toBe(ctx.config.edit.smooth)
   })
 })
+
+describe('DEC-051: the live view shows what goes into the frame', () => {
+  it('a round carries the width ÷ height of each photo place', async () => {
+    const ctx = setup({ mode: 'event' })
+    await ctx.m.start()
+    ctx.m.dispatch({ type: 'START_WITH_TEMPLATE', id: 't3' })
+    await tick()
+    expect(ctx.m.snapshot.session?.slotAspects).toEqual([1, 1, 1])
+  })
+})

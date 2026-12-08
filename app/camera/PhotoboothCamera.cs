@@ -119,6 +119,29 @@ static class Program
         return null;
     }
 
+    /**
+     * DEC-050: a camera setting the library has no name for (e.g. the AF-assist lamp of a Nikon), by its PTP code.
+     * Reads it (description + value as hex); with a value, writes it first as one byte (UINT8 settings only).
+     */
+    static object Prop(int code, int? value)
+    {
+        if (code < 0xD000 || code > 0xDFFF) throw new Exception("only vendor settings 0xD000-0xDFFF");
+        var m = NeedCamera() as BaseMTPCamera;
+        if (m == null) throw new Exception("not a PTP camera");
+        if (value.HasValue)
+        {
+            if (value.Value < 0 || value.Value > 255) throw new Exception("value 0-255");
+            m.SetProperty(0x1016, new[] { (byte)value.Value }, (uint)code);
+        }
+        var desc = m.ExecuteReadDataEx(0x1014, (uint)code);
+        var now = m.ExecuteReadDataEx(0x1015, (uint)code);
+        Func<byte[], string> hex = b => b == null ? null : BitConverter.ToString(b.Take(64).ToArray());
+        return new Dictionary<string, object> {
+            { "desc", hex(desc.Data) }, { "descError", (long)desc.ErrorCode },
+            { "value", hex(now.Data) }, { "valueError", (long)now.ErrorCode }
+        };
+    }
+
     static ICameraDevice NeedCamera()
     {
         var c = Camera();
@@ -175,6 +198,7 @@ static class Program
             case "capture": return Capture(Text(req, "file"), Number(req, "timeoutMs", 20000));
             case "frame": return Frame();
             case "focus": return Focus(Fraction(req, "x"), Fraction(req, "y"));
+            case "prop": return Prop(Number(req, "code", 0), req.ContainsKey("value") ? (int?)Number(req, "value", 0) : null);
             case "sim": if (sim != null) { sim.Do(Text(req, "do"), manager); return null; } break;
         }
         throw new Exception("unknown request");

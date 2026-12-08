@@ -828,6 +828,10 @@ async function main(): Promise<void> {
         return last
       })
     )
+    // diagnostics: a camera setting by PTP code (only the built-in camera program)
+    ipcMain.handle('event:camera-prop', (_e, code: unknown, value: unknown) =>
+      builtin && typeof code === 'number' ? builtin.prop(code, typeof value === 'number' ? value : undefined).catch((e: unknown) => String(e)) : null
+    )
     // diagnostics: mean brightness 0–255 of the live view as the camera sends it (before any brightening)
     ipcMain.handle('event:live-mean', async () => (dslr ? meanBrightness(await liveFrame()).catch(() => null) : null))
     ipcMain.handle('event:camera-set', async (_e, key: unknown, value: unknown): Promise<string | null> => {
