@@ -42,3 +42,9 @@
 ```
 npx wrangler d1 execute photobooth --remote --command "SELECT b.name, s.version, s.state, s.last_seen, s.problems, s.closed FROM booths b LEFT JOIN booth_status s ON s.booth_id = b.id"
 ```
+
+## หน้าหลังบ้าน (DEC-047)
+เปิด `https://<server>/admin` (รหัสผ่าน ADMIN_PASSWORD)
+- **สถานะเครื่อง** (หน้าแรก): ทุกตู้ตอนนี้ + CPU / Memory / ดิสก์ว่าง, รีเฟรชเองทุก 30 วินาที
+- **ประวัติปัญหาของเครื่อง**: ทุกปัญหา เริ่ม-จบ-นานเท่าไร + สรุปเครื่องไหนเสียบ่อย
+- **แจ้งเตือน LINE**: เปิด/ปิดรายเครื่อง, เวลาเปิด-ปิดร้าน (นอกเวลาไม่แจ้ง), ปิดชั่วคราว

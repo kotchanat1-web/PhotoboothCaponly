@@ -33,7 +33,8 @@
 - **ภาพจำลองแสง (CHG-040, DEC-044)** — ไลฟ์วิวเหมือนรูปทดสอบล่าสุด; เปลี่ยนค่ากล้องบนหน้าคนคุม → ถ่ายทดสอบเอง 1 รูป; ขยับไฟ/ตั้งค่าที่ตัวกล้อง → กด "ถ่ายทดสอบแสง" เอง; ปิดได้ที่สวิตช์ "ภาพจำลองแสง"
 - **คูปองรหัสฟรี (CHG-041, DEC-045)** — ตั้งรหัสใน `local.json` → `"coupons": { "<รหัส>": { "qty": 1 } }`; ห้ามใส่รหัสใน `default.json` (repo public); ยังใช้ได้ไม่จำกัดครั้ง; เครื่องนี้ตอนนี้ = โหมดตู้ + D7100 + รหัสคูปองที่ User ให้ (ค่า Event เดิมสำรองที่ `%APPDATA%\photobooth-backup\local.event-builtin.json`)
 - **เลือกโหมดตอนเปิดโปรแกรม + แต่งรูปทั้งงาน Event (CHG-042, DEC-046)** — เปิดโปรแกรม (`start-photobooth.cmd` หรือตัวติดตั้ง) จะถามโหมดก่อน; `mode` ใน local.json ไม่ใช้แล้ว; รันแบบ dev ให้ข้ามการถามด้วย `npx electron-vite dev -- --mode=event`; ตัวติดตั้งต้อง build ใหม่
-- PRD v1.29, DEC-001..046
+- **หลังบ้าน (CHG-043, DEC-047)** — `/admin` บน server: สถานะเครื่อง, ประวัติปัญหา, ตั้งแจ้งเตือน LINE รายเครื่อง, รายงานเงินแบบระบบเดิม; **ยังไม่ deploy** — ต้อง `npx wrangler d1 migrations apply photobooth --remote` แล้ว `npx wrangler deploy` (รอ User อนุญาต); ตู้ต้องอัปเป็น 0.17.0 ถึงจะเห็น CPU/Memory/ดิสก์
+- PRD v1.30, DEC-001..047
 - Business rules (PRD หัวข้อ 4) ยังเป็นร่างเสนอ BR-01..07 — ยังไม่ล็อก 🔒 (โค้ดทำตามร่างไว้แล้ว: BR-01, BR-02, BR-05, BR-06)
 - เครื่องพัฒนา Windows ตอนนี้ (2026-12-04): `local.json` = โหมด `studio` งาน `demo`, โฟลเดอร์กล้อง `D:/EventPhotos/demo-camera`, รูปตัวอย่าง `D:/EventPhotos/demo-samples`; กลับโหมดตู้ = ลบ `"mode"`; เปิดโปรแกรมด้วย `start-photobooth.cmd`
 

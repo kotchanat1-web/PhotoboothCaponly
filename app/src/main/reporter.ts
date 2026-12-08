@@ -12,6 +12,8 @@ export interface ReporterOptions {
   state: () => string
   /** one entry per device; null = fine. Codes end up in the server's database: A-Z and _ only */
   checks: Record<string, () => Promise<string | null>>
+  /** DEC-047: numbers about this computer for the back office (CPU %, free memory, free disk) */
+  metrics?: () => Promise<Record<string, number>>
   logger: Logger
   fetch?: typeof fetch
 }
@@ -29,6 +31,7 @@ export class Reporter {
   private line: Promise<void> = Promise.resolve()
   private incidents: string[] = []
   private reachable = true
+  private metrics: Record<string, number> | null = null
 
   constructor(private d: ReporterOptions) {}
 
@@ -58,6 +61,7 @@ export class Reporter {
       })
     )
     this.problems = problems
+    this.metrics = (await this.d.metrics?.().catch(() => null)) ?? null
     await this.send()
   }
 
@@ -72,7 +76,7 @@ export class Reporter {
       const res = await (this.d.fetch ?? fetch)(`${this.d.baseUrl.replace(/\/+$/, '')}/v1/status`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.d.boothId}.${this.d.boothKey}` },
-        body: JSON.stringify({ version: this.d.version, state: this.d.state(), incidents, problems: this.problems, closed }),
+        body: JSON.stringify({ version: this.d.version, state: this.d.state(), incidents, problems: this.problems, closed, ...(this.metrics ? { metrics: this.metrics } : {}) }),
         signal: AbortSignal.timeout(closed ? 2000 : REQUEST_MS)
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)

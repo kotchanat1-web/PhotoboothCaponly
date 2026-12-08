@@ -30,6 +30,7 @@ import { loadLooks } from './edit/looks'
 import { BoothMachine } from './machine'
 import { makeMotion } from './motion'
 import { Reporter, WatchedLogger } from './reporter'
+import { MachineStats } from './machineStats'
 import { RendererRpc } from './rpc'
 import { FileSessionStore } from './session'
 import { BuiltinTether } from './studio/builtinTether'
@@ -821,6 +822,7 @@ async function main(): Promise<void> {
   // ADM-4 / DEC-026: only a booth that takes real money reports; it has the server address and key already
   if (config.mode === 'kiosk' && config.payment.provider === 'server') {
     const ready = (p: Promise<{ ready: boolean; error?: string }>, name: string) => p.then((s) => (s.ready ? null : `${name}ไม่พร้อม: ${s.error ?? 'ไม่ทราบสาเหตุ'}`))
+    const stats = new MachineStats(app.getPath('pictures')) // where the photos go
     const reporter = new Reporter({
       ...config.payment.server,
       version: app.getVersion(),
@@ -829,8 +831,10 @@ async function main(): Promise<void> {
         ...(builtin ? { CAMERA: async () => builtin.problem } : {}),
         ...(digicam?.opts.program ? { CAMERA: async () => digicam.problem } : {}),
         PRINTER: () => ready(printer.status(), 'ปริ้นเตอร์'),
-        PAYMENT: () => ready(payment.health(), 'ระบบชำระเงิน')
+        PAYMENT: () => ready(payment.health(), 'ระบบชำระเงิน'),
+        DISK: () => stats.diskProblem()
       },
+      metrics: () => stats.read(),
       logger
     })
     logger.onPaidFailure = (text) => reporter.incident(text)

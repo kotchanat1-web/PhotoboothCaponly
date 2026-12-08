@@ -66,3 +66,25 @@ describe('status reports (DEC-026)', () => {
     expect(seen).toEqual(['ลูกค้าจ่ายแล้วแต่ไม่ได้รูป (PRINT_FAILED) session S2'])
   })
 })
+
+describe('machine numbers for the back office (DEC-047)', () => {
+  it('are sent with each report when there are some', async () => {
+    const bodies: { metrics?: Record<string, number> }[] = []
+    const reporter = new Reporter({
+      baseUrl: 'https://s.test',
+      boothId: 'b1',
+      boothKey: 'k',
+      version: '1',
+      state: () => 'Idle',
+      checks: {},
+      metrics: async () => ({ cpu: 12, memFreeMb: 2048 }),
+      logger: new MemoryLogger(),
+      fetch: (async (_url: string, init: RequestInit) => {
+        bodies.push(JSON.parse(init.body as string))
+        return new Response('{}')
+      }) as unknown as typeof fetch
+    })
+    await reporter.report()
+    expect(bodies[0]!.metrics).toEqual({ cpu: 12, memFreeMb: 2048 })
+  })
+})
