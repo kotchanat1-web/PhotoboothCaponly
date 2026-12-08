@@ -10,7 +10,7 @@ import { parseEdit, type LookInfo, type PhotoEdit } from '../shared/edit'
 import { upscaleFactor } from '../shared/camera'
 import type { SessionRecord, SessionStore } from './session'
 import type { TemplateDef } from './templates'
-import type { ErrorView, PaymentView, Snapshot, StateName, TemplateInfo, UiEvent } from '../shared/types'
+import type { ErrorView, LiveLook, PaymentView, Snapshot, StateName, TemplateInfo, UiEvent } from '../shared/types'
 
 export interface MachineDeps {
   config: BoothConfig
@@ -780,17 +780,13 @@ export class BoothMachine {
   }
 
   /** DEC-043: the brightness 0–255 the next photo will have, by main; the screen tone-maps the live view to it */
-  setLiveViewTint(tint: [number, number] | null): void {
-    if (JSON.stringify(this.snap.liveView.tint ?? null) === JSON.stringify(tint)) return
-    this.snap = { ...this.snap, liveView: { ...this.snap.liveView, tint } }
+  /** DEC-044: from main, after each photo or when the operator switches the simulation */
+  setLiveViewLook(look: LiveLook | null, simulate: boolean): void {
+    if (this.snap.liveView.look === look && this.snap.liveView.simulate === simulate) return
+    this.snap = { ...this.snap, liveView: { ...this.snap.liveView, look, simulate } }
     this.emit()
   }
 
-  setLiveViewTarget(target: number | null): void {
-    if ((this.snap.liveView.target ?? null) === target) return
-    this.snap = { ...this.snap, liveView: { ...this.snap.liveView, target } }
-    this.emit()
-  }
 
   private emit(): void {
     for (const l of this.listeners) l(this.snap)

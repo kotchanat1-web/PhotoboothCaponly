@@ -4,10 +4,11 @@ import { join } from 'node:path'
 import { createCanvas } from '@napi-rs/canvas'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DigicamCamera, keepChoice, type DigicamExposure } from '../src/main/drivers/camera/digicam'
-import { colorBalance, exposureOf, exposureOfShot, faceToFocus, LiveBrightness, lightReport, meanBrightness } from '../src/main/liveBrightness'
+import { faceToFocus, lightReport, meanBrightness } from '../src/main/liveBrightness'
+import { LookStore, makeLook, matchCurve } from '../src/main/liveLook'
 import { advise, isoNumber, shutterSeconds, stopsNeeded } from '../src/main/exposureAdvice'
 import { readExif, shutterText } from '../src/main/exif'
-import { channelRatios, histogram, stopsFor, ToneMapper } from '../src/renderer/src/toneMap'
+import { histogram, LookMapper, stopsFor } from '../src/renderer/src/toneMap'
 
 const tmp: string[] = []
 afterEach(() => {
@@ -74,44 +75,10 @@ describe('DEC-040 live view as bright as the photo', () => {
     expect(faceToFocus([{ x: 0.1, y: 0.1, w: 0.1, h: 0.1 }, { x: 0.5, y: 0.2, w: 0.2, h: 0.3 }])).toEqual({ x: 0.6, y: 0.32 })
   })
 
-  it('remembers the last photo and its exposure across restarts; a bad file = nothing measured', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'lvb-'))
-    tmp.push(dir)
-    const f = join(dir, 'g.json')
-    expect(new LiveBrightness(f).target).toBeNull()
-    new LiveBrightness(f).measured(120, 0.01)
-    expect(new LiveBrightness(f).target).toBe(120)
-    writeFileSync(f, '{"photoMean":999}')
-    expect(new LiveBrightness(f).target).toBeNull()
-  })
 })
 
 describe('DEC-042 live view follows the settings; test shot', () => {
-  it('light let in = shutter × ISO / F²', () => {
-    expect(exposureOf({ shutterspeed: '1/125', aperture: '8.0', iso: '100' })).toBeCloseTo((100 / 125) / 64, 6)
-    expect(exposureOf({ shutterspeed: '2"', aperture: 'f/4', iso: '200' })).toBeCloseTo((2 * 200) / 16, 6)
-    expect(exposureOf({ shutterspeed: '1/60', aperture: '4', iso: 'Hi 1' })).toBeCloseTo((12800 / 60) / 16, 6)
-    expect(exposureOf({ shutterspeed: 'Bulb', aperture: '4', iso: '100' })).toBeNull()
-    expect(exposureOf({ iso: '100' })).toBeNull()
-  })
 
-  it('DEC-043: one stop more light makes the next photo about 2^(1/2.2) brighter; the next photo measures again', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'lvb-'))
-    tmp.push(dir)
-    const seen: (number | null)[] = []
-    const lb = new LiveBrightness(join(dir, 'g.json'), (t) => seen.push(t))
-    lb.measured(100, 0.01)
-    expect(lb.target).toBe(100)
-    lb.exposureNow(0.02) // one stop more (e.g. 1/125 → 1/60)
-    expect(lb.target).toBe(Math.round(100 * 2 ** (1 / 2.2)))
-    lb.exposureNow(0.0025) // two stops less than the photo
-    expect(lb.target).toBe(Math.round(100 * 0.25 ** (1 / 2.2)))
-    lb.exposureNow(100) // never brighter than nearly white
-    expect(lb.target).toBe(250)
-    lb.measured(60, 0.0025)
-    expect(lb.target).toBe(60)
-    expect(seen.length).toBe(5)
-  })
 
   it('test shot report: mean, % too bright, % too dark', async () => {
     const c = createCanvas(100, 100)
@@ -173,7 +140,6 @@ describe('DEC-043 what the camera really shot with; recommended settings; live v
     expect(e).toMatchObject({ exposureTime: 1 / 250, fNumber: 3.5, iso: 5000 })
     expect(shutterText(e.exposureTime!)).toBe('1/250')
     expect(shutterText(2)).toBe('2"')
-    expect(exposureOfShot(e)).toBeCloseTo((5000 / 250) / 12.25, 6)
     expect(readExif(Buffer.from([0xff, 0xd8, 0xff, 0xd9]))).toEqual({})
     expect(readExif(Buffer.from('not a jpeg'))).toEqual({})
   })
@@ -235,48 +201,93 @@ describe('DEC-043 what the camera really shot with; recommended settings; live v
     return px
   }
 
-  it('the live view frame gets the light (stops, highlights clipping) that brings it to the target brightness', () => {
+  it('stops of light: brings a frame to a brightness, highlights clipping', () => {
     expect(stopsFor(histogram(frame(200), 1), 60)).toBeLessThan(-2)
-    // seen on the D7100: live view 51 while the photo is 216 — needs more than a curve can give
-    const dark = frame(60)
-    const tone1 = new ToneMapper(1)
-    tone1.apply(dark, 216)
-    const m = Array.from(histogram(dark, 1)).reduce((s, n, v) => s + n * v, 0) / 64
-    expect(Math.abs(m - 216)).toBeLessThan(5)
-    const tone = new ToneMapper(1)
-    const px = frame(200)
-    tone.apply(px, 60)
-    const after = Array.from(histogram(px, 1)).reduce((s, n, v) => s + n * v, 0) / 64
-    expect(Math.abs(after - 60)).toBeLessThan(5) // the LUT rounds to whole values
     expect(stopsFor(histogram(frame(40), 1), 150)).toBeGreaterThan(0)
   })
+})
 
-  it('smooths the change between frames; no target → frame as it comes', () => {
-    const tone = new ToneMapper(0.35)
-    tone.apply(frame(200), 60)
-    const first = tone.stops
-    tone.apply(frame(200), 60)
-    expect(tone.stops).toBeLessThan(first)
-    const px = frame(200)
-    tone.apply(px, null)
-    expect(tone.stops).toBe(0)
-    expect(px[0]).toBe(200)
+describe('DEC-044 the live view looks like the last photo', () => {
+  const pic = (draw: (x: ReturnType<ReturnType<typeof createCanvas>['getContext']>) => void) => {
+    const c = createCanvas(80, 60)
+    const x = c.getContext('2d')
+    draw(x)
+    return c.toBuffer('image/png')
+  }
+  // the same scene: a dark and a light half; the live view is dull and warm, the photo bright and neutral
+  const live = pic((x) => {
+    x.fillStyle = 'rgb(60,50,40)'
+    x.fillRect(0, 0, 40, 60)
+    x.fillStyle = 'rgb(120,100,80)'
+    x.fillRect(40, 0, 40, 60)
+  })
+  const photo = pic((x) => {
+    x.fillStyle = 'rgb(70,70,70)'
+    x.fillRect(0, 0, 40, 60)
+    x.fillStyle = 'rgb(230,230,230)'
+    x.fillRect(40, 0, 40, 60)
   })
 
-  it('the live view takes the colour of the photo (warm live view, neutral photo)', async () => {
-    const c = createCanvas(20, 20)
-    const x = c.getContext('2d')
-    x.fillStyle = 'rgb(120,120,120)'
-    x.fillRect(0, 0, 20, 20)
-    const tint = (await colorBalance(c.toBuffer('image/png')))!
-    expect(tint[0]).toBeCloseTo(1, 2)
-    const px = new Uint8ClampedArray(64 * 4)
-    for (let i = 0; i < px.length; i += 4) [px[i], px[i + 1], px[i + 2], px[i + 3]] = [170, 120, 80, 255]
-    const tone = new ToneMapper(1)
-    tone.apply(px, 120, tint)
-    const [r, b] = channelRatios(px)
-    expect(r).toBeGreaterThan(0.8)
-    expect(r).toBeLessThan(1.25)
-    expect(b).toBeGreaterThan(0.8)
+  it('curves turn the live view frame into the photo (brightness, contrast, colour)', async () => {
+    const look = (await makeLook(live, photo))!
+    expect(look.liveMean).toBeGreaterThan(40)
+    const [r, g, b] = look.curves as [number[], number[], number[]]
+    expect(Math.abs(r[60]! - 70)).toBeLessThan(6)
+    expect(Math.abs(r[120]! - 230)).toBeLessThan(6)
+    expect(Math.abs(b[40]! - 70)).toBeLessThan(6)
+    expect(Math.abs(b[80]! - 230)).toBeLessThan(6)
+    expect(Math.abs(g[100]! - 230)).toBeLessThan(6)
+    // never darker for a lighter value
+    for (const c of look.curves) for (let v = 1; v < 256; v++) expect(c[v]!).toBeGreaterThanOrEqual(c[v - 1]!)
+  })
+
+  it('a flat picture onto itself = no change; a black frame says nothing', async () => {
+    const h = new Float64Array(256).fill(1)
+    const c = matchCurve(h, h)
+    for (let v = 0; v < 256; v++) expect(Math.abs(c[v]! - v)).toBeLessThanOrEqual(1)
+    const black = pic((x) => x.fillRect(0, 0, 80, 60))
+    expect(await makeLook(black, photo)).toBeNull()
+  })
+
+  it('the screen applies it; a live view that brightened itself is brought back first', async () => {
+    const look = (await makeLook(live, photo))!
+    const frameOf = (k: number) => {
+      const px = new Uint8ClampedArray(64 * 4)
+      for (let i = 0; i < px.length; i += 4) {
+        const light = (i / 4) % 2 === 1
+        ;[px[i], px[i + 1], px[i + 2], px[i + 3]] = light ? [120 * k, 100 * k, 80 * k, 255] : [60 * k, 50 * k, 40 * k, 255]
+      }
+      return px
+    }
+    for (const k of [1, 1.6]) {
+      const px = frameOf(k)
+      const m = new LookMapper(1)
+      m.apply(px, look)
+      // the light half comes out about like the photo, the dark half dark
+      expect(Math.abs(px[4]! - 230)).toBeLessThan(25)
+      expect(px[0]!).toBeLessThan(130)
+    }
+    const px = frameOf(1)
+    new LookMapper(1).apply(px, null)
+    expect(px[0]).toBe(60)
+  })
+
+  it('remembers the look and the switch across restarts; a bad file = nothing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'look-'))
+    tmp.push(dir)
+    const f = join(dir, 'l.json')
+    const seen: unknown[] = []
+    const a = new LookStore(f, (l, on) => seen.push([l, on]))
+    expect(a.shown).toBeNull()
+    a.set((await makeLook(live, photo))!)
+    expect(new LookStore(f).shown?.curves.length).toBe(3)
+    a.setSimulate(false)
+    expect(new LookStore(f).shown).toBeNull()
+    expect(new LookStore(f).look).not.toBeNull()
+    expect(seen.length).toBe(2)
+    writeFileSync(f, '{"look":{"curves":[1]},"simulate":7}')
+    const bad = new LookStore(f)
+    expect(bad.look).toBeNull()
+    expect(bad.simulate).toBe(true)
   })
 })

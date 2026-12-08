@@ -5,7 +5,7 @@ import { basename, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { formatQueue, type EventSwitch, type ExposureKey, type PrintSize, type StudioCommand, type StudioState, type SwitchAction } from '../shared/studio'
 import { parseEdit } from '../shared/edit'
-import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettingsInfo, type TestShot, type Snapshot, type UiEvent } from '../shared/types'
+import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettingsInfo, type LiveLook, type TestShot, type Snapshot, type UiEvent } from '../shared/types'
 import { loadConfig, type BoothConfig } from './config'
 import type { CameraDriver, CameraStatus } from './drivers/camera'
 import { BuiltinCamera } from './drivers/camera/builtin'
@@ -39,7 +39,8 @@ import { ALL_PHOTOS_LINES, renderSign } from './studio/sign'
 import { Studio } from './studio/studio'
 import { Tether } from './studio/tether'
 import { loadTemplates } from './templates'
-import { colorBalance, exposureOf, exposureOfShot, LiveBrightness, lightReport, meanBrightness, previewUrl } from './liveBrightness'
+import { lightReport, meanBrightness, previewUrl } from './liveBrightness'
+import { LookStore, makeLook } from './liveLook'
 import { advise, type Settings, CLOSE_ENOUGH_STOPS, FACE_TARGET, fNumber, isoNumber, MEAN_TARGET, shutterSeconds, stopsNeeded } from './exposureAdvice'
 import { readExif, shutterText, type ShotExif } from './exif'
 
@@ -151,30 +152,22 @@ const boothShare = new BoothShare({
   logger
 })
 
-// DEC-040/042: the live view frame just before a shot vs the photo → how much to brighten the live view on screen;
-// a change of Shutter / F / ISO moves it at once
-let onTarget: (t: number | null) => void = () => undefined
-// DEC-043: the colour of the last photo; the live view is shown in it (kept across restarts)
-const tintFile = join(dataDir, 'liveview-tint.json')
-let liveTint: [number, number] | null = (() => {
-  try {
-    const t = JSON.parse(readFileSync(tintFile, 'utf8')) as unknown
-    return Array.isArray(t) && t.length === 2 && t.every((n) => typeof n === 'number' && n > 0) ? (t as [number, number]) : null
-  } catch {
-    return null
-  }
-})()
-let onTint: (t: [number, number] | null) => void = () => undefined
-function setLiveTint(t: [number, number]): void {
-  liveTint = t
-  try {
-    writeFileSync(tintFile, JSON.stringify(t))
-  } catch {
-    // the next photo measures again
-  }
-  onTint(t)
+// DEC-044: the live view on screen looks like the last photo (curves from the live view frame before it → the photo)
+let onLook: (look: LiveLook | null, simulate: boolean) => void = () => undefined
+const lookStore = new LookStore(join(dataDir, 'liveview-look.json'), (l, on) => onLook(l, on))
+/** the live view frame just before a shot (null = none to be had: the look stays as it was) */
+async function frameBefore(): Promise<Buffer | null> {
+  return liveFrame().catch(() => null)
 }
-const liveBrightness = new LiveBrightness(join(dataDir, 'liveview-brightness.json'), (t) => onTarget(t))
+function learnLook(before: Buffer | null, photo: string): void {
+  if (!before) return
+  void makeLook(before, photo)
+    .then((l) => {
+      if (l) lookStore.set(l)
+      logger.log('info', 'liveview.look', { liveMean: l?.liveMean ?? null })
+    })
+    .catch((e) => logger.log('warn', 'liveview.look_failed', { error: String(e) }))
+}
 /** the last value of each setting the camera said (right after a shot a Nikon may leave the shutter out for a moment) */
 let knownSettings: Record<string, string> = {}
 /** read the settings and tell the live view brightening about them */
@@ -182,7 +175,6 @@ async function cameraSettings(cam: CameraDriver): Promise<Awaited<ReturnType<Non
   if (!cam.settings) return null
   const r = await cam.settings()
   knownSettings = { ...knownSettings, ...Object.fromEntries(Object.entries(r.values).map(([k, v]) => [k, v.value])) }
-  liveBrightness.exposureNow(exposureOf(effective(knownSettings)))
   return r
 }
 async function liveFrame(): Promise<Buffer> {
@@ -211,18 +203,16 @@ function matchingLiveView(cam: CameraDriver): CameraDriver {
     recover: cam.recover && (() => cam.recover!()),
     capture: async (dest: string) => {
       const set = { ...knownSettings }
+      const before = await frameBefore()
       await cam.capture(dest)
-      // after the shot, so the round does not wait for it: what the camera really used (EXIF), how bright it came out
-      void Promise.all([meanBrightness(dest), cameraSettings(cam).catch(() => null), colorBalance(dest).catch(() => null)])
-        .then(([photo, , tint]) => {
-          if (tint) setLiveTint(tint)
+      // after the shot, so the round does not wait for it: the look of the photo, what the camera really used (EXIF)
+      learnLook(before, dest)
+      void Promise.all([meanBrightness(dest), cameraSettings(cam).catch(() => null)])
+        .then(([photo]) => {
           const exif = readExif(dest)
           noteShot(exif, set)
-          liveBrightness.exposureNow(exposureOf(effective(knownSettings)))
-          const e = exposureOfShot(exif) ?? exposureOf(effective(set))
-          liveBrightness.measured(photo, e)
           const off = mismatches(exif, set)
-          logger.log(off.length ? 'warn' : 'info', 'camera.shot', { exif, set, photo: Math.round(photo), target: liveBrightness.target, off })
+          logger.log(off.length ? 'warn' : 'info', 'camera.shot', { exif, set, photo: Math.round(photo), off })
         })
         .catch((e) => logger.log('warn', 'camera.shot_check_failed', { error: String(e) }))
     }
@@ -255,11 +245,6 @@ function noteShot(exif: ShotExif, set: Record<string, string>): void {
   } catch {
     // the next photo says it again
   }
-}
-
-/** the settings as the next photo will really be shot: an ISO the camera ignores is the one it uses */
-function effective(s: Record<string, string>): Record<string, string> {
-  return isoIgnored && realIso ? { ...s, iso: String(realIso) } : s
 }
 
 /** right after a shot the camera may not report a value for a moment: use the last one known (it cannot be set then) */
@@ -614,10 +599,8 @@ async function main(): Promise<void> {
   const payment = createPayment()
   const machine = createMachine(payment)
   if (builtin ?? digicam) {
-    machine.setLiveViewTarget(liveBrightness.target)
-    onTarget = (t) => machine.setLiveViewTarget(t)
-    machine.setLiveViewTint(liveTint)
-    onTint = (t) => machine.setLiveViewTint(t)
+    machine.setLiveViewLook(lookStore.shown, lookStore.simulate)
+    onLook = (l, on) => machine.setLiveViewLook(l, on)
   }
   // DEC-036: an event shows the live view to the guests on a second screen (HDMI); the notebook only controls.
   // The camera then lives in the guest window (webcam frames, clips). No second screen = the notebook shows it.
@@ -699,6 +682,12 @@ async function main(): Promise<void> {
       }
     }
     ipcMain.handle('event:test-shot', () => guarded(testShot))
+    // DEC-044: the operator's switch "ภาพจำลองแสง"
+    ipcMain.handle('event:simulate', (_e, on: unknown) => {
+      lookStore.setSimulate(on === true)
+      logger.log('info', 'liveview.simulate', { on: lookStore.simulate })
+      return lookStore.simulate
+    })
     // DEC-043: set what a test shot suggested, then shoot again to check it
     ipcMain.handle('event:apply-advice', (_e, change: unknown) =>
       guarded(async () => {

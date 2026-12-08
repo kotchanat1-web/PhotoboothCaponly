@@ -70,6 +70,7 @@ const api = {
     setCamera: (key: CameraSettingKey, value: string): Promise<string | null> => ipcRenderer.invoke('event:camera-set', key, value),
     liveMean: (): Promise<number | null> => ipcRenderer.invoke('event:live-mean'),
     testShot: (): Promise<TestShot | string> => ipcRenderer.invoke('event:test-shot'),
+    simulate: (on: boolean): Promise<boolean> => ipcRenderer.invoke('event:simulate', on),
     autoExposure: (): Promise<TestShot | string> => ipcRenderer.invoke('event:auto-exposure'),
     applyAdvice: (change: Record<string, string>): Promise<TestShot | string> => ipcRenderer.invoke('event:apply-advice', change)
   },

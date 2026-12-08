@@ -94,10 +94,10 @@ export interface Snapshot {
     /** camera mounting rotation, applied to webcam frames (display + capture) */
     rotation: 0 | 90 | 180 | 270
     webcam: { deviceLabel: string; idealWidth: number; idealHeight: number }
-    /** DEC-043: the brightness 0–255 the next photo will have; the DSLR live view is tone-mapped to it (null = as it comes) */
-    target?: number | null
-    /** DEC-043: the colour of the last photo, red ÷ green and blue ÷ green of its linear light; the live view is matched to it */
-    tint?: [number, number] | null
+    /** DEC-044: the DSLR live view is shown like the last photo (null = as the camera sends it) */
+    look?: LiveLook | null
+    /** DEC-044: the operator's switch "ภาพจำลองแสง" */
+    simulate?: boolean
   }
   /** true when the payment provider is the mock (shows dev-only "simulate paid") */
   devPayment: boolean
@@ -148,6 +148,14 @@ export interface CameraSettingsInfo {
 }
 
 /** DEC-042: a test shot for setting the lights: the photo, its mean 0–255, % too bright / too dark, the settings */
+/** DEC-044: how to turn a live view frame into what the photo looks like */
+export interface LiveLook {
+  /** per colour (red, green, blue): value in the live view → value in the photo */
+  curves: number[][]
+  /** mean brightness 0–255 of the live view frame the curves were made from; frames are first brought to it */
+  liveMean: number
+}
+
 export interface TestShot {
   url: string
   mean: number

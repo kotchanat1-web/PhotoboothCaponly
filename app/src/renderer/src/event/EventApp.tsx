@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettingsInfo, type EventInfo, type TestShot, type Snapshot, type TemplateInfo } from '../../../shared/types'
 import { grabFrame, LiveView, probeWebcam, setCameraConfig } from '../liveview'
 import { send, useRemaining } from '../screens/common'
@@ -150,6 +150,8 @@ function CameraBar({ s }: { s: Snapshot }) {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [test, setTest] = useState<TestShot | 'busy' | null>(null)
+  const autoTest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(autoTest.current), [])
   const free = s.state === 'Idle' || s.state === 'ShowQR' || s.state === 'DeviceError' || s.state === 'Error'
   const run = async (job: () => Promise<TestShot | string>) => {
     setTest('busy')
@@ -177,11 +179,17 @@ function CameraBar({ s }: { s: Snapshot }) {
   if (cam === null) return null // webcam / mock: nothing to set
   const set = async (key: CameraSettingKey, value: string) => {
     setBusy(true)
-    setNote(await window.booth.event.setCamera(key, value))
+    const err = await window.booth.event.setCamera(key, value)
+    setNote(err)
     // the camera takes a moment to apply it
     await new Promise((r) => setTimeout(r, 400))
     await window.booth.event.camera().then(setCam)
     setBusy(false)
+    // DEC-044: one test shot after the settings change, so the live view shows what they give (several changes → one shot)
+    if (!err && s.liveView.simulate !== false) {
+      clearTimeout(autoTest.current)
+      autoTest.current = setTimeout(() => void testShot(), 1500)
+    }
   }
   const settings = cam?.settings ?? {}
   const can = (k: CameraSettingKey) => !!settings[k] && settings[k]!.enabled !== false && settings[k]!.values.length > 0
@@ -206,6 +214,10 @@ function CameraBar({ s }: { s: Snapshot }) {
           {cam.mode ? `กล้องอยู่โหมด ${cam.mode} — ` : ''}ปรับ Shutter และ F ได้เมื่อหมุนวงแหวนโหมดบนกล้องเป็น M (S ปรับได้แค่ Shutter, A ปรับได้แค่ F)
         </span>
       )}
+      <label className="ev-sim" title="ไลฟ์วิวบนจอปรับแสงและสีให้เหมือนรูปที่ถ่ายล่าสุด; เปลี่ยนค่ากล้องแล้วถ่ายทดสอบให้เอง 1 รูป">
+        <input type="checkbox" checked={s.liveView.simulate !== false} onChange={(e) => void window.booth.event.simulate(e.target.checked)} />
+        <span>ภาพจำลองแสง{s.liveView.simulate !== false && !s.liveView.look ? ' (รอถ่ายทดสอบ 1 รูป)' : ''}</span>
+      </label>
       <button className="ev-test" disabled={!free || busy || test === 'busy'} onClick={() => void testShot()}>
         {test === 'busy' ? 'กำลังถ่ายทดสอบ…' : 'ถ่ายทดสอบแสง'}
       </button>

@@ -1,7 +1,9 @@
+import type { LiveLook } from '../../shared/types'
+
 /**
- * DEC-043: make the DSLR live view look like the photo will. The camera's live view brightens itself, so each frame
+ * DEC-043/044: helpers to make the DSLR live view look like the photo. The camera's live view brightens itself, so each frame
  * gets the exposure change (stops of light, with highlights clipping like in a photo) that brings its mean brightness
- * to the target — what the next photo will measure, worked out by main from the last photo and the settings now.
+ * to that of the live view frame the look was made from; then the look (curves to the photo) is applied.
  */
 
 /** 256-bin histogram of luminance (Rec. 709, the same weights main measures the photo with); every `step`-th pixel */
@@ -47,53 +49,36 @@ export function lut(stops: number): Uint8ClampedArray {
   return t
 }
 
-/** red ÷ green and blue ÷ green of the frame's mean linear light (every 4th pixel) */
-export function channelRatios(rgba: Uint8ClampedArray): [number, number] {
-  let r = 0
-  let g = 0
-  let b = 0
-  for (let i = 0; i < rgba.length; i += 16) {
-    r += LIN[rgba[i]!]!
-    g += LIN[rgba[i + 1]!]!
-    b += LIN[rgba[i + 2]!]!
-  }
-  return g > 0 ? [r / g, b / g] : [0, 0]
-}
-const LIN = Float64Array.from({ length: 256 }, (_, v) => (v / 255) ** 2.2)
-
-/** remembers the change between frames so the picture does not flicker when the camera's own brightness jumps */
-export class ToneMapper {
+/**
+ * DEC-044: shows each live view frame like the last photo. The camera brightens its live view by itself, so the frame
+ * is first brought to the brightness of the frame the look was made from, then given the photo's curves.
+ */
+export class LookMapper {
   private s = 0
-  private r = 0
-  private b = 0
+  private luts: Uint8ClampedArray[] | null = null
+  private builtFor: { s: number; look: LiveLook } | null = null
   constructor(private readonly smooth = 0.35) {}
 
-  apply(rgba: Uint8ClampedArray, target: number | null | undefined, tint?: [number, number] | null): void {
-    if (target == null) {
+  apply(rgba: Uint8ClampedArray, look: LiveLook | null | undefined): void {
+    if (!look) {
       this.s = 0
-      this.r = this.b = 0
       return
     }
-    this.s += this.smooth * (stopsFor(histogram(rgba), target) - this.s)
-    if (tint) {
-      // the photo's colour: red and blue moved against green, in stops, at most ±1.5
-      const [fr, fb] = channelRatios(rgba)
-      const clamp = (x: number) => Math.max(-1.5, Math.min(1.5, x))
-      if (fr > 0) this.r += this.smooth * (clamp(Math.log2(tint[0] / fr)) - this.r)
-      if (fb > 0) this.b += this.smooth * (clamp(Math.log2(tint[1] / fb)) - this.b)
-    } else this.r = this.b = 0
-    if (Math.abs(this.s) < 0.02 && Math.abs(this.r) < 0.02 && Math.abs(this.b) < 0.02) return
-    const tr = lut(this.s + this.r)
-    const tg = lut(this.s)
-    const tb = lut(this.s + this.b)
+    this.s += this.smooth * (stopsFor(histogram(rgba), look.liveMean) - this.s)
+    if (!this.luts || this.builtFor?.look !== look || Math.abs(this.builtFor.s - this.s) > 0.01) {
+      const e = lut(this.s)
+      this.luts = look.curves.map((c) => Uint8ClampedArray.from(e, (v) => c[v] ?? v))
+      this.builtFor = { s: this.s, look }
+    }
+    const [r, g, b] = this.luts as [Uint8ClampedArray, Uint8ClampedArray, Uint8ClampedArray]
     for (let i = 0; i < rgba.length; i += 4) {
-      rgba[i] = tr[rgba[i]!]!
-      rgba[i + 1] = tg[rgba[i + 1]!]!
-      rgba[i + 2] = tb[rgba[i + 2]!]!
+      rgba[i] = r[rgba[i]!]!
+      rgba[i + 1] = g[rgba[i + 1]!]!
+      rgba[i + 2] = b[rgba[i + 2]!]!
     }
   }
 
-  /** stops of light added to the live view now */
+  /** stops of light the frame is moved by before the curves */
   get stops(): number {
     return this.s
   }
