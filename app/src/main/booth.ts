@@ -5,7 +5,7 @@ import { basename, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { formatQueue, type EventSwitch, type ExposureKey, type PrintSize, type StudioCommand, type StudioState, type SwitchAction } from '../shared/studio'
 import { parseEdit } from '../shared/edit'
-import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettingsInfo, type LiveLook, type TestShot, type Snapshot, type UiEvent } from '../shared/types'
+import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettings, type CameraSettingsInfo, type LiveLook, type TestShot, type Snapshot, type UiEvent } from '../shared/types'
 import { loadConfig, type BoothConfig } from './config'
 import { modeFromEnv } from './modeChoice'
 import type { CameraDriver, CameraStatus } from './drivers/camera'
@@ -31,6 +31,7 @@ import { BoothMachine } from './machine'
 import { makeMotion } from './motion'
 import { Reporter, WatchedLogger } from './reporter'
 import { MachineStats } from './machineStats'
+import { CameraMemory, SETTING_NAME } from './cameraMemory'
 import { RendererRpc } from './rpc'
 import { FileSessionStore } from './session'
 import { BuiltinTether } from './studio/builtinTether'
@@ -171,12 +172,55 @@ function learnLook(before: Buffer | null, photo: string): void {
 }
 /** the last value of each setting the camera said (right after a shot a Nikon may leave the shutter out for a moment) */
 let knownSettings: Record<string, string> = {}
+/** DEC-048: the DSLR settings of last time, set again at start */
+const cameraMemory = new CameraMemory(join(dataDir, 'camera-settings.json'))
+/** what the start-up restore did, shown on the operator screen for a few minutes */
+let restored: { text: string; at: number } | null = null
 /** read the settings and tell the live view brightening about them */
 async function cameraSettings(cam: CameraDriver): Promise<Awaited<ReturnType<NonNullable<CameraDriver['settings']>>> | null> {
   if (!cam.settings) return null
   const r = await cam.settings()
   knownSettings = { ...knownSettings, ...Object.fromEntries(Object.entries(r.values).map(([k, v]) => [k, v.value])) }
+  cameraMemory.observe(r.values as CameraSettings)
   return r
+}
+/** DEC-048: wait for the camera (up to about 2 minutes), then set what differs from last time */
+async function restoreCamera(cam: CameraDriver): Promise<void> {
+  try {
+    if (!Object.keys(cameraMemory.saved).length) return
+    for (let i = 0; i < 24; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 5000))
+      const r = await cameraSettings(cam).catch(() => null)
+      if (!r || !Object.keys(r.values).length) continue
+      const plan = cameraMemory.plan(r.values as CameraSettings)
+      const done: string[] = []
+      const failed: string[] = []
+      for (const [k, v] of plan) {
+        try {
+          await cam.setSetting!(k, v)
+          done.push(`${SETTING_NAME[k]} ${v}`)
+        } catch (e) {
+          failed.push(`${SETTING_NAME[k]} ${v}`)
+          logger.log('warn', 'camera.restore_failed', { key: k, value: v, why: e instanceof Error ? e.message : String(e) })
+        }
+      }
+      logger.log('info', 'camera.restored', { saved: cameraMemory.saved, done, failed })
+      const same = Object.entries(cameraMemory.saved).map(([k, v]) => `${SETTING_NAME[k as CameraSettingKey]} ${v}`)
+      restored = {
+        at: Date.now(),
+        text: done.length
+          ? `ตั้งค่ากล้องตามครั้งก่อนแล้ว: ${done.join(', ')}${failed.length ? ` (ตั้งไม่ได้: ${failed.join(', ')} — กล้องอาจไม่อยู่โหมด M)` : ''}`
+          : failed.length
+            ? `ตั้งค่ากล้องตามครั้งก่อนไม่ได้: ${failed.join(', ')} — กล้องอาจไม่อยู่โหมด M`
+            : `ค่ากล้องตรงกับครั้งก่อนอยู่แล้ว (${same.join(', ')})`
+      }
+      if (done.length) await cameraSettings(cam).catch(() => null)
+      return
+    }
+    logger.log('warn', 'camera.restore_failed', { why: 'camera did not answer' })
+  } finally {
+    cameraMemory.startLearning()
+  }
 }
 async function liveFrame(): Promise<Buffer> {
   if (builtin) return builtin.frame()
@@ -444,7 +488,8 @@ async function main(): Promise<void> {
         const file = latestTestShot()
         const e = parseEdit({ smooth: Number(u.searchParams.get('smooth')), blemish: u.searchParams.get('blemish') === 'true', moles: u.searchParams.get('moles') === 'true' }, editor.looks)
         if (!file || !e) return notFound()
-        return editor.previewPhoto(file, e, Math.min(1400, Math.max(220, Number(u.searchParams.get('size')) || 900))).then(
+        const sz = Math.min(1400, Math.max(220, Number(u.searchParams.get('size')) || 900))
+        return (u.searchParams.get('crop') === 'face' ? editor.previewFace(file, e, sz) : editor.previewPhoto(file, e, sz)).then(
           (b) => new Response(new Uint8Array(b), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'no-store' } }),
           () => notFound()
         )
@@ -454,7 +499,11 @@ async function main(): Promise<void> {
       if (!id || !SAFE_SEGMENT.test(id) || !edit || (!t && what !== 'photo')) return notFound()
       const shot = (n: number) => join(sessionsDir, id, 'captures', `${String(n).padStart(2, '0')}.jpg`)
       const size = Math.min(1400, Math.max(220, Number(u.searchParams.get('size')) || 220))
-      const made = t ? editor.previewFrame(t, t.photos.map((_, i) => shot(i + 1)), edit, 1100) : editor.previewPhoto(shot(1), edit, size)
+      const made = t
+        ? editor.previewFrame(t, t.photos.map((_, i) => shot(i + 1)), edit, 1100)
+        : u.searchParams.get('crop') === 'face'
+          ? editor.previewFace(shot(1), edit, size)
+          : editor.previewPhoto(shot(1), edit, size)
       return made.then(
         (b) => new Response(new Uint8Array(b), { headers: { 'content-type': 'image/jpeg' } }),
         (e: unknown) => {
@@ -652,7 +701,7 @@ async function main(): Promise<void> {
       if (!dslr?.settings) return null
       try {
         const r = (await cameraSettings(dslr))!
-        return { settings: r.values, mode: r.mode }
+        return { settings: r.values, mode: r.mode, ...(restored && Date.now() - restored.at < 5 * 60_000 ? { restored: restored.text } : {}) }
       } catch (e) {
         return { settings: {}, error: e instanceof Error ? e.message : String(e) }
       }
@@ -691,6 +740,7 @@ async function main(): Promise<void> {
       for (let i = 1; ; i++) {
         try {
           await dslr!.setSetting!(k, v)
+          cameraMemory.remember(k, v)
           logger.log('info', 'camera.exposure_set', { key: k, value: v, by: 'auto' })
           return
         } catch (e) {
@@ -756,6 +806,7 @@ async function main(): Promise<void> {
       if (machine.snapshot.state === 'Countdown' || machine.snapshot.state === 'Shooting') return 'รอถ่ายรูปนี้เสร็จก่อน'
       try {
         await dslr.setSetting(key as string, value)
+        cameraMemory.remember(key as string, value)
         logger.log('info', 'camera.exposure_set', { key, value })
         // the camera takes a moment; the screen reads again in a few seconds anyway
         setTimeout(() => void cameraSettings(dslr).catch(() => undefined), 500)
@@ -804,6 +855,10 @@ async function main(): Promise<void> {
     app.on('before-quit', () => digicam.stop())
   }
   await machine.start()
+  // DEC-048: put back the Shutter / F / ISO / WB of last time once the camera answers
+  const settable = builtin ?? digicam
+  if (settable) void restoreCamera(settable)
+  else cameraMemory.startLearning()
   // DEC-036: the guests frame themselves on the live view before a round starts; the DSLR closes it after shooting
   if (config.mode === 'event' && digicam) {
     let last = 0

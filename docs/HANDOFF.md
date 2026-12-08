@@ -34,7 +34,8 @@
 - **คูปองรหัสฟรี (CHG-041, DEC-045)** — ตั้งรหัสใน `local.json` → `"coupons": { "<รหัส>": { "qty": 1 } }`; ห้ามใส่รหัสใน `default.json` (repo public); ยังใช้ได้ไม่จำกัดครั้ง; เครื่องนี้ตอนนี้ = โหมดตู้ + D7100 + รหัสคูปองที่ User ให้ (ค่า Event เดิมสำรองที่ `%APPDATA%\photobooth-backup\local.event-builtin.json`)
 - **เลือกโหมดตอนเปิดโปรแกรม + แต่งรูปทั้งงาน Event (CHG-042, DEC-046)** — เปิดโปรแกรม (`start-photobooth.cmd` หรือตัวติดตั้ง) จะถามโหมดก่อน; `mode` ใน local.json ไม่ใช้แล้ว; รันแบบ dev ให้ข้ามการถามด้วย `npx electron-vite dev -- --mode=event`; ตัวติดตั้งต้อง build ใหม่
 - **หลังบ้าน (CHG-043, DEC-047)** — `/admin` บน server: สถานะเครื่อง, ประวัติปัญหา, ตั้งแจ้งเตือน LINE รายเครื่อง, รายงานเงินแบบระบบเดิม; deploy แล้ว 2026-12-08; ตู้ต้องอัปเป็น 0.17.0 ถึงจะเห็น CPU/Memory/ดิสก์
-- PRD v1.30, DEC-001..047
+- **จำค่ากล้องครั้งก่อน (CHG-044, DEC-048)** — ไฟล์ `%APPDATA%\photobooth\camera-settings.json`; เปิดโปรแกรมแล้วตั้งกลับเอง; ตัวอย่างแต่งรูปซูมที่หน้า
+- PRD v1.31, DEC-001..048
 - Business rules (PRD หัวข้อ 4) ยังเป็นร่างเสนอ BR-01..07 — ยังไม่ล็อก 🔒 (โค้ดทำตามร่างไว้แล้ว: BR-01, BR-02, BR-05, BR-06)
 - เครื่องพัฒนา Windows ตอนนี้ (2026-12-04): `local.json` = โหมด `studio` งาน `demo`, โฟลเดอร์กล้อง `D:/EventPhotos/demo-camera`, รูปตัวอย่าง `D:/EventPhotos/demo-samples`; กลับโหมดตู้ = ลบ `"mode"`; เปิดโปรแกรมด้วย `start-photobooth.cmd`
 

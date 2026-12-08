@@ -168,7 +168,7 @@ function EditBar({ info, reload, busy }: { info: EventInfo; reload: () => void; 
   // the newest round of this event, or the newest test shot, shows what the setting does
   const source = info.rounds[0]?.id ?? (info.testShot ? 'test' : null)
   const url = (x: PhotoEdit) =>
-    source ? `booth://edit/${source}/photo?smooth=${x.smooth}&blemish=${x.blemish}&moles=${x.moles === true}&size=700` : null
+    source ? `booth://edit/${source}/photo?smooth=${x.smooth}&blemish=${x.blemish}&moles=${x.moles === true}&size=900&crop=face` : null
   const summary = [e.smooth > 0 ? `หน้าใส ${e.smooth}%` : null, e.blemish ? (e.moles ? 'ลบสิว+ไฝ' : 'ลบสิว') : null].filter(Boolean).join(' · ') || 'ไม่แต่ง'
   return (
     <div className="ev-edit">
@@ -280,6 +280,7 @@ function CameraBar({ s }: { s: Snapshot }) {
       })}
       {cam === undefined && <span className="ev-note">กำลังอ่านค่ากล้อง</span>}
       {cam?.error && <span className="ev-note">อ่านค่ากล้องไม่ได้: {cam.error}</span>}
+      {cam?.restored && <span className="ev-note">{cam.restored}</span>}
       {locked && (
         <span className="ev-note">
           {cam.mode ? `กล้องอยู่โหมด ${cam.mode} — ` : ''}ปรับ Shutter และ F ได้เมื่อหมุนวงแหวนโหมดบนกล้องเป็น M (S ปรับได้แค่ Shutter, A ปรับได้แค่ F)

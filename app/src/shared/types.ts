@@ -156,6 +156,8 @@ export interface CameraSettingsInfo {
   settings: CameraSettings
   mode?: string
   error?: string
+  /** DEC-048: what was set back from last time when the program started (shown for a few minutes) */
+  restored?: string
 }
 
 /** DEC-042: a test shot for setting the lights: the photo, its mean 0–255, % too bright / too dark, the settings */

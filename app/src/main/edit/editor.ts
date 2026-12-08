@@ -73,6 +73,27 @@ export class PhotoEditor {
     return toJpeg(full, height)
   }
 
+  /**
+   * DEC-046 fix: the skin edit cannot be seen on a whole photo shrunk for the screen (a face is a few dozen pixels),
+   * so the event's before/after shows the biggest face at full detail, edited the same way as the print.
+   * No face found → the whole photo.
+   */
+  async previewFace(path: string, e: PhotoEdit, size: number): Promise<Buffer> {
+    const key = await this.key(path)
+    const img = await loadImage(path)
+    const faces = await this.finder.of(key, async () => img)
+    const f = faces.reduce<(typeof faces)[number] | null>((a, b) => (!a || b.w * b.h > a.w * a.h ? b : a), null)
+    if (!f) return this.previewPhoto(path, e, size)
+    const box = faceCrop(f, img.width, img.height)
+    const s = Math.min(1, size / Math.max(box.w, box.h))
+    const c = createCanvas(Math.max(1, Math.round(box.w * s)), Math.max(1, Math.round(box.h * s)))
+    const g = c.getContext('2d')
+    g.imageSmoothingQuality = 'high'
+    g.drawImage(img, box.x, box.y, box.w, box.h, 0, 0, c.width, c.height)
+    if (isEdited(e)) await this.apply(c, e, key, path, { x: -box.x * s, y: -box.y * s, w: img.width * s, h: img.height * s })
+    return c.encode('jpeg', 88).then((b) => Buffer.from(b))
+  }
+
   async previewPhoto(path: string, e: PhotoEdit, height: number): Promise<Buffer> {
     return toJpeg(await this.preview(path, e), height)
   }
@@ -98,6 +119,18 @@ export class PhotoEditor {
     await applyLook(img, look)
     g.putImageData(img, 0, 0)
   }
+}
+
+/** Head and shoulders around a face (face box in 0–1 of the photo) → pixels of the photo, kept inside it. */
+export function faceCrop(f: { x: number; y: number; w: number; h: number }, width: number, height: number): { x: number; y: number; w: number; h: number } {
+  const cx = (f.x + f.w / 2) * width
+  const cy = (f.y + f.h / 2) * height
+  const side = Math.min(width, height, Math.max(f.w * width, f.h * height) * 2.4)
+  const w = Math.min(width, side * 1.25)
+  const h = Math.min(height, side)
+  const x = Math.round(Math.min(Math.max(0, cx - w / 2), width - w))
+  const y = Math.round(Math.min(Math.max(0, cy - h * 0.45), height - h))
+  return { x, y, w: Math.round(w), h: Math.round(h) }
 }
 
 function toJpeg(src: Canvas, height: number): Promise<Buffer> {
