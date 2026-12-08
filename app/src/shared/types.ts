@@ -94,8 +94,10 @@ export interface Snapshot {
     /** camera mounting rotation, applied to webcam frames (display + capture) */
     rotation: 0 | 90 | 180 | 270
     webcam: { deviceLabel: string; idealWidth: number; idealHeight: number }
-    /** DEC-040: brighten / darken the DSLR live view on screen so it looks like the photo; 1 = as it comes */
-    brightness?: number
+    /** DEC-043: the brightness 0–255 the next photo will have; the DSLR live view is tone-mapped to it (null = as it comes) */
+    target?: number | null
+    /** DEC-043: the colour of the last photo, red ÷ green and blue ÷ green of its linear light; the live view is matched to it */
+    tint?: [number, number] | null
   }
   /** true when the payment provider is the mock (shows dev-only "simulate paid") */
   devPayment: boolean
@@ -151,7 +153,19 @@ export interface TestShot {
   mean: number
   bright: number
   dark: number
+  /** DEC-043: brightness of the biggest face's skin, when a face was found */
+  faceMean?: number
+  /** what was set */
   settings: Record<string, string>
+  /** what the camera really shot with (EXIF) */
+  shot: { shutter?: string; f?: number; iso?: number }
+  /** settings the photo was not shot with, in words */
+  mismatch: string[]
+  /** stops of light the photo needs (+ brighter); within ±0.35 = good */
+  need: number
+  advice: { change: Record<string, string>; stops: number } | null
+  /** photos the automatic search took */
+  tries?: number
 }
 
 /** Requests main sends to the renderer (camera frames come from the live view in the UI). */

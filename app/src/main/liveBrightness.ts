@@ -1,12 +1,10 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createCanvas, loadImage } from '@napi-rs/canvas'
+import { fNumber, isoNumber, shutterSeconds } from './exposureAdvice'
 
-// DEC-040/042: a Nikon's live view sets its own brightness, not the one of the photo (the D7100 has no exposure
+// DEC-040/042/043: a Nikon's live view sets its own brightness, not the one of the photo (the D7100 has no exposure
 // preview). At every shot compare the live view frame just before it with the photo, and brighten / darken
 // the live view on screen by that much, so what the guests see looks like what they get.
-
-export const MIN_GAIN = 0.1
-export const MAX_GAIN = 5
 
 /** mean brightness 0–255 of a JPEG (sRGB values, what CSS brightness() multiplies) */
 export async function meanBrightness(jpeg: Buffer | string): Promise<number> {
@@ -20,60 +18,56 @@ export async function meanBrightness(jpeg: Buffer | string): Promise<number> {
   return sum / (d.length / 4)
 }
 
-/** the factor for the live view on screen; null = this pair says nothing (a black frame, nothing to see) */
-export function gainFor(liveMean: number, photoMean: number): number | null {
-  if (liveMean < 3 || photoMean < 3) return null
-  const g = photoMean / liveMean
-  return Math.round(Math.min(MAX_GAIN, Math.max(MIN_GAIN, g)) * 100) / 100
-}
-
 /**
  * DEC-042: how much light a setting lets in (shutter s × ISO / F²); null = cannot tell (Bulb, unknown text).
- * The D7100's live view keeps its own brightness whatever the settings (measured: 1/80 → 1/4000 left it the same),
- * so a change of setting is put on the screen by this, until the next photo measures again.
+ * The D7100's live view keeps its own brightness whatever the settings (measured: 1/80 → 1/4000 left it the same).
  */
 export function exposureOf(s: { shutterspeed?: string; aperture?: string; iso?: string }): number | null {
   const t = shutterSeconds(s.shutterspeed ?? '')
-  const f = Number.parseFloat((s.aperture ?? '').replace(/^f\/?/i, ''))
+  const f = fNumber(s.aperture ?? '')
   const iso = isoNumber(s.iso ?? '')
-  if (!t || !(f > 0) || !iso) return null
-  return (t * iso) / (f * f)
+  return t && f && iso ? (t * iso) / (f * f) : null
 }
 
-function shutterSeconds(v: string): number | null {
-  const m = /^\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/.exec(v)
-  if (m) return Number(m[1]) / Number(m[2])
-  const n = /^\s*(\d+(?:\.\d+)?)\s*(s|"|'')?\s*$/i.exec(v)
-  return n ? Number(n[1]) : null
+/** DEC-043: the colour of a photo as red ÷ green and blue ÷ green of its mean linear light (the live view is matched to it) */
+export async function colorBalance(jpeg: Buffer | string): Promise<[number, number] | null> {
+  const img = await loadImage(jpeg)
+  const c = createCanvas(32, 32)
+  const x = c.getContext('2d')
+  x.drawImage(img, 0, 0, 32, 32)
+  const d = x.getImageData(0, 0, 32, 32).data
+  const lin = (v: number) => (v / 255) ** 2.2
+  let r = 0
+  let g = 0
+  let b = 0
+  for (let i = 0; i < d.length; i += 4) {
+    r += lin(d[i]!)
+    g += lin(d[i + 1]!)
+    b += lin(d[i + 2]!)
+  }
+  return g > 0 ? [Math.round((r / g) * 1000) / 1000, Math.round((b / g) * 1000) / 1000] : null
 }
 
-/** "100", "Hi 1" (Nikon: steps above 6400), "Lo 0.7" (steps below 100) */
-function isoNumber(v: string): number | null {
-  const hi = /^\s*hi\s*(\d+(?:\.\d+)?)/i.exec(v)
-  if (hi) return 6400 * 2 ** Number(hi[1])
-  const lo = /^\s*lo\s*(\d+(?:\.\d+)?)/i.exec(v)
-  if (lo) return 100 / 2 ** Number(lo[1])
-  const n = Number.parseFloat(v)
-  return n > 0 ? n : null
+/** the same from what the photo says it was shot with (EXIF) */
+export function exposureOfShot(e: { exposureTime?: number; fNumber?: number; iso?: number }): number | null {
+  return e.exposureTime && e.fNumber && e.iso ? (e.exposureTime * e.iso) / (e.fNumber * e.fNumber) : null
 }
-
-const SHOWN_MIN = 0.05
-const SHOWN_MAX = 10
 
 /**
- * The live view brightening: measured at each photo (photo ÷ live view, at that photo's exposure), then moved by
- * how much more / less light the settings let in now. sRGB values: light ×k shows as about ×k^(1/2.2).
+ * DEC-043: what the next photo will look like: the brightness of the last one (0–255), moved by how much more / less
+ * light the settings let in now (sRGB: light ×k shows as about ×k^(1/2.2)). The screen tone-maps every live view
+ * frame to this, so the camera's own live view brightening does not matter.
  */
 export class LiveBrightness {
-  private base: number | null = null
+  private photoMean: number | null = null
   private refE: number | null = null
   private nowE: number | null = null
 
-  constructor(private file: string, private onChange: (gain: number) => void = () => undefined) {
+  constructor(private file: string, private onChange: (target: number | null) => void = () => undefined) {
     try {
-      const j = JSON.parse(readFileSync(file, 'utf8')) as { gain?: unknown; exposure?: unknown }
-      const g = Number(j.gain)
-      if (g >= MIN_GAIN && g <= MAX_GAIN) this.base = g
+      const j = JSON.parse(readFileSync(file, 'utf8')) as { photoMean?: unknown; exposure?: unknown }
+      const m = Number(j.photoMean)
+      if (m > 0 && m < 256) this.photoMean = m
       const e = Number(j.exposure)
       if (e > 0) this.refE = this.nowE = e
     } catch {
@@ -81,43 +75,38 @@ export class LiveBrightness {
     }
   }
 
-  get gain(): number {
-    const g = (this.base ?? 1) * this.shift(this.refE, this.nowE)
-    return Math.round(Math.min(SHOWN_MAX, Math.max(SHOWN_MIN, g)) * 100) / 100
+  /** the brightness 0–255 the live view is shown at; null = nothing measured yet (shown as it comes) */
+  get target(): number | null {
+    if (this.photoMean === null) return null
+    const shift = this.refE && this.nowE ? (this.nowE / this.refE) ** (1 / 2.2) : 1
+    return Math.round(Math.min(250, Math.max(3, this.photoMean * shift)))
   }
 
-  /** a photo was taken at exposure e (null = unknown): it is the truth now — the lights may just have been moved */
-  measured(measured: number, e: number | null): number {
-    this.base = measured
-    // unknown → the settings did not change since they were last read
+  /** a photo of this brightness was taken at exposure e (null = unknown: the settings did not change since read) */
+  measured(photoMean: number, e: number | null): void {
+    this.photoMean = photoMean
     this.refE = this.nowE = e ?? this.nowE
-    this.save()
-    this.onChange(this.gain)
-    return this.base
+    try {
+      writeFileSync(this.file, JSON.stringify({ photoMean, exposure: this.refE }))
+    } catch {
+      // only a convenience: the next shot measures again
+    }
+    this.onChange(this.target)
   }
 
   /** the settings now (read from the camera or just set) */
   exposureNow(e: number | null): void {
     if (e === null || e === this.nowE) return
     this.nowE = e
-    this.onChange(this.gain)
-  }
-
-  private shift(from: number | null, to: number | null): number {
-    return from && to ? (to / from) ** (1 / 2.2) : 1
-  }
-
-  private save(): void {
-    try {
-      writeFileSync(this.file, JSON.stringify({ gain: this.base, exposure: this.refE }))
-    } catch {
-      // only a convenience: the next shot measures again
-    }
+    this.onChange(this.target)
   }
 }
 
 /** DEC-042: what a test shot says about the light: mean 0–255 and the parts too bright / too dark to show detail */
-export async function lightReport(jpeg: Buffer | string): Promise<{ mean: number; bright: number; dark: number }> {
+export async function lightReport(
+  jpeg: Buffer | string,
+  faces: { x: number; y: number; w: number; h: number }[] = []
+): Promise<{ mean: number; bright: number; dark: number; faceMean?: number }> {
   const img = await loadImage(jpeg)
   const w = 200
   const h = Math.max(1, Math.round((img.height / img.width) * w))
@@ -134,7 +123,22 @@ export async function lightReport(jpeg: Buffer | string): Promise<{ mean: number
     if (y <= 8) dark++
   }
   const n = d.length / 4
-  return { mean: Math.round(sum / n), bright: Math.round((bright / n) * 1000) / 10, dark: Math.round((dark / n) * 1000) / 10 }
+  // DEC-043: the skin of the biggest face (the middle of its box: no hair, no background)
+  let faceMean: number | undefined
+  const f = [...faces].sort((a, b) => b.w * b.h - a.w * a.h)[0]
+  if (f) {
+    const x0 = Math.floor((f.x + f.w * 0.25) * w), x1 = Math.ceil((f.x + f.w * 0.75) * w)
+    const y0 = Math.floor((f.y + f.h * 0.3) * h), y1 = Math.ceil((f.y + f.h * 0.8) * h)
+    let fs = 0, fn = 0
+    for (let y = Math.max(0, y0); y < Math.min(h, y1); y++)
+      for (let xx = Math.max(0, x0); xx < Math.min(w, x1); xx++) {
+        const i = (y * w + xx) * 4
+        fs += 0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!
+        fn++
+      }
+    if (fn) faceMean = Math.round(fs / fn)
+  }
+  return { mean: Math.round(sum / n), bright: Math.round((bright / n) * 1000) / 10, dark: Math.round((dark / n) * 1000) / 10, faceMean }
 }
 
 /** a JPEG small enough to show on screen, as a data: URL */

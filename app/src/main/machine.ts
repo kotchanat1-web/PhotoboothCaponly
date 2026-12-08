@@ -779,10 +779,16 @@ export class BoothMachine {
     }
   }
 
-  /** DEC-040: measured at a shot, by main */
-  setLiveViewBrightness(brightness: number): void {
-    if (this.snap.liveView.brightness === brightness) return
-    this.snap = { ...this.snap, liveView: { ...this.snap.liveView, brightness } }
+  /** DEC-043: the brightness 0–255 the next photo will have, by main; the screen tone-maps the live view to it */
+  setLiveViewTint(tint: [number, number] | null): void {
+    if (JSON.stringify(this.snap.liveView.tint ?? null) === JSON.stringify(tint)) return
+    this.snap = { ...this.snap, liveView: { ...this.snap.liveView, tint } }
+    this.emit()
+  }
+
+  setLiveViewTarget(target: number | null): void {
+    if ((this.snap.liveView.target ?? null) === target) return
+    this.snap = { ...this.snap, liveView: { ...this.snap.liveView, target } }
     this.emit()
   }
 

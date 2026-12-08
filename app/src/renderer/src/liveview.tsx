@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { pickVideoDevice, rotatedSize, type Rotation } from '../../shared/camera'
+import { ToneMapper } from './toneMap'
 import type { Snapshot } from '../../shared/types'
 
 type LiveViewConfig = Snapshot['liveView']
@@ -226,6 +227,11 @@ function drawMock(ctx: CanvasRenderingContext2D, t: number): void {
 
 export function LiveView({ cfg }: { cfg: LiveViewConfig }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  // DEC-043: read every frame, so a new target does not restart the frame loop
+  const targetRef = useRef(cfg.target)
+  targetRef.current = cfg.target
+  const tintRef = useRef(cfg.tint)
+  tintRef.current = cfg.tint
 
   useEffect(() => {
     let raf = 0
@@ -248,13 +254,25 @@ export function LiveView({ cfg }: { cfg: LiveViewConfig }) {
       // DEC-016: frames from digiCamControl, proxied by main as booth://liveview/frame.jpg.
       // Photos are taken by the DSLR itself (main process), so there is no grabber here.
       let n = 0
+      const tone = new ToneMapper()
       const next = () => {
         if (stopped) return
         const img = new Image()
+        img.crossOrigin = 'anonymous' // DEC-043: the pixels are read for the tone mapping (booth is CORS-enabled)
         img.onload = () => {
           if (stopped) return
           const long = Math.max(img.naturalWidth, img.naturalHeight)
           drawSourceRotated(canvas, img, img.naturalWidth, img.naturalHeight, Math.min(1, DISPLAY_MAX / long))
+          if (targetRef.current != null || tone.stops !== 0) {
+            try {
+              const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+              const px = ctx.getImageData(0, 0, canvas.width, canvas.height)
+              tone.apply(px.data, targetRef.current, tintRef.current)
+              ctx.putImageData(px, 0, 0)
+            } catch (e) {
+              console.error('live view tone mapping failed', e)
+            }
+          }
           timer = setTimeout(next, 30)
         }
         img.onerror = () => {
@@ -298,5 +316,5 @@ export function LiveView({ cfg }: { cfg: LiveViewConfig }) {
     }
   }, [cfg.source])
 
-  return <canvas ref={canvasRef} className="liveview" style={{ transform: cfg.mirror ? 'scaleX(-1)' : undefined, filter: cfg.source === 'digicam' && cfg.brightness && cfg.brightness !== 1 ? `brightness(${cfg.brightness})` : undefined }} />
+  return <canvas ref={canvasRef} className="liveview" style={{ transform: cfg.mirror ? 'scaleX(-1)' : undefined }} />
 }

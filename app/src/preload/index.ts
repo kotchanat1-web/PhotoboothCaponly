@@ -69,7 +69,9 @@ const api = {
     camera: (): Promise<CameraSettingsInfo | null> => ipcRenderer.invoke('event:camera'),
     setCamera: (key: CameraSettingKey, value: string): Promise<string | null> => ipcRenderer.invoke('event:camera-set', key, value),
     liveMean: (): Promise<number | null> => ipcRenderer.invoke('event:live-mean'),
-    testShot: (): Promise<TestShot | string> => ipcRenderer.invoke('event:test-shot')
+    testShot: (): Promise<TestShot | string> => ipcRenderer.invoke('event:test-shot'),
+    autoExposure: (): Promise<TestShot | string> => ipcRenderer.invoke('event:auto-exposure'),
+    applyAdvice: (change: Record<string, string>): Promise<TestShot | string> => ipcRenderer.invoke('event:apply-advice', change)
   },
   /** DEC-035: the live view recorded during the countdown before shot `shot` */
   saveClip: (shot: number, data: ArrayBuffer): Promise<void> => ipcRenderer.invoke('booth:clip', shot, data),

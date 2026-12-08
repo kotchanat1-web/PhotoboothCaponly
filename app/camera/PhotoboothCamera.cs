@@ -206,24 +206,43 @@ static class Program
         }
         r["exposure"] = e;
         try { if (c.Mode != null && !string.IsNullOrEmpty(c.Mode.Value)) r["mode"] = c.Mode.Value; } catch (Exception) { }
+        var autoIso = Advanced(c, "Auto Iso");
+        if (autoIso != null && !string.IsNullOrEmpty(autoIso.Value)) r["autoIso"] = autoIso.Value;
+        if (!advancedLogged && c.AdvancedProperties != null && c.AdvancedProperties.Count > 0)
+        {
+            advancedLogged = true;
+            try
+            {
+                LogLine("info", "advanced properties: " + string.Join("; ", c.AdvancedProperties.Select(a => a.Name + "=" + a.Value + " [" + string.Join("|", Copy(a.Values)) + "]")));
+            }
+            catch (Exception) { }
+        }
         return r;
     }
 
+    static PropertyValue<long> Advanced(ICameraDevice c, string name)
+    {
+        try { return c.AdvancedProperties == null ? null : c.AdvancedProperties.FirstOrDefault(a => a.Name == name); }
+        catch (Exception) { return null; }
+    }
+
+    static bool advancedLogged;
     static DateTime refreshedAt = DateTime.MinValue;
 
     /// <summary>
     /// DEC-039: seen with a D7100 in M with live view on: the library says F cannot be set and has no shutter value.
     /// Its own (private) "read these again" steps put that right; run them when the camera's mode says they should be settable.
     /// </summary>
-    static void RefreshExposure(ICameraDevice c)
+    static void RefreshExposure(ICameraDevice c, bool soon = false)
     {
-        if ((DateTime.UtcNow - refreshedAt).TotalSeconds < 10) return;
+        if ((DateTime.UtcNow - refreshedAt).TotalSeconds < (soon ? 1 : 10)) return;
         string mode;
         try { mode = c.Mode == null ? null : c.Mode.Value; } catch (Exception) { return; }
         if (string.IsNullOrEmpty(mode)) return;
         bool shutter = mode == "M" || mode == "S", aperture = mode == "M" || mode == "A";
-        bool wrong = (shutter && (c.ShutterSpeed == null || !c.ShutterSpeed.IsEnabled || string.IsNullOrEmpty(c.ShutterSpeed.Value)))
-            || (aperture && (c.FNumber == null || !c.FNumber.IsEnabled));
+        // DEC-043: also right after a shot: the value is there but the list of values is empty for a while
+        bool wrong = (shutter && (c.ShutterSpeed == null || !c.ShutterSpeed.IsEnabled || string.IsNullOrEmpty(c.ShutterSpeed.Value) || Copy(c.ShutterSpeed.Values).Count == 0))
+            || (aperture && (c.FNumber == null || !c.FNumber.IsEnabled || Copy(c.FNumber.Values).Count == 0));
         if (!wrong) return;
         refreshedAt = DateTime.UtcNow;
         lock (liveLock)
@@ -277,12 +296,35 @@ static class Program
 
     static object Set(string key, string value)
     {
-        var p = Property(NeedCamera(), key);
+        var c = NeedCamera();
+        var p = Property(c, key);
+        if ((key == "shutterspeed" || key == "aperture") && (p == null || !p.IsEnabled || Copy(p.Values).Count == 0))
+        {
+            RefreshExposure(c, true);
+            p = Property(c, key);
+        }
         if (p == null || !p.IsEnabled) throw new Exception("the camera does not allow this now: " + key);
         var values = Copy(p.Values);
         if (!values.Contains(value)) throw new Exception(key + " \"" + value + "\" is not one of: " + string.Join(", ", values));
+        var r = new Dictionary<string, object>();
+        // DEC-043: seen on a D7100 (from the photos' EXIF): with "ISO sensitivity auto control" on, the camera shoots
+        // at an ISO of its own whatever is set — an ISO chosen here means auto off
+        if (key == "iso")
+        {
+            var auto = Advanced(c, "Auto Iso");
+            string off = auto == null ? null : Copy(auto.Values).FirstOrDefault(v => v.Equals("Off", StringComparison.OrdinalIgnoreCase));
+            if (auto != null && off != null && auto.Value != off)
+            {
+                auto.Value = off;
+                r["autoIso"] = off;
+                LogLine("info", "auto ISO switched off");
+            }
+        }
+        // DEC-043: and the aperture does not change while live view runs; it starts again with the next frame.
+        // (ISO with live view stopped was tried too: the D7100 still shot at the ISO set on its body.)
+        if (key == "aperture") { StopLive(c); Thread.Sleep(300); }
         if (p.Value != value) p.Value = value; // sent to the camera on a thread of the library
-        return null;
+        return r;
     }
 
     // ------------------------------------------------------------------------------------------ photos
