@@ -64,7 +64,7 @@ describe.skipIf(!built)('Event mode', { timeout: 40_000 }, () => {
   it('saves what the photographer shoots under the name the camera gave it', async () => {
     const { t, sim } = await event()
     expect(t.info.name).toBe('Simulated camera')
-    expect(t.info.exposure.shutterspeed).toEqual({ value: '1/60', values: ['1/60', '1/125', '1/250'] })
+    expect(t.info.exposure.shutterspeed).toEqual({ value: '1/60', values: ['1/60', '1/125', '1/250'], enabled: true })
     for (let i = 0; i < 5; i++) await sim('shutter')
     await until(() => photos().length === 5)
     expect(photos()[0]).toBe('SIM_0001.JPG')
