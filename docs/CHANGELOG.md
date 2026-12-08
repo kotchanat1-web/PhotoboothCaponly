@@ -2,6 +2,14 @@
 
 > รายการใหม่อยู่บนสุด (RULES หัวข้อ 11)
 
+### CHG-047 | 2026-12-08 | server รับเงินผ่าน Ksher ได้ (ยังไม่เปิดใช้)
+- คำขอ: "ทำระบบสำหรัง ksher ไว้เลย"
+- อ้างอิง: DEC-052, PRD v1.34 PAY-8
+- ไฟล์ที่แก้: `server/src/ksher.ts` (ใหม่), `server/src/rsa.ts` (ใหม่: MD5 + RSA PKCS#1 v1.5), `server/src/verify.ts` (`judgeKsher`, `estimateFees`), `server/src/index.ts` (เลือกผู้รับเงิน, `/webhooks/ksher`, health, cron), `server/src/admin.ts` + `adminPage.ts` (เลขรายการ/ค่าธรรมเนียมไม่ผูกกับ Omise), `server/src/env.ts`, `server/wrangler.jsonc` (`PAYMENT_PROVIDER` = omise, `KSHER_API_BASE`, `KSHER_MDR_PERCENT`), `server/migrations/0005_ksher.sql`, `server/test/ksher.test.ts` (+18), docs/SERVER-SETUP.md
+- ทดสอบ: server 61/61 ✅ (exit code), `tsc` ✅ — กับ Ksher จำลองที่ตรวจลายเซ็นจริง: สร้าง QR, notify ก่อนจ่าย/หลังจ่าย, ยอดไม่ตรง, notify หาย (cron), key ผิด, health; Omise เดิมผ่านทุกข้อ
+- ⏳ ยังไม่ได้ทดสอบ: กับ Ksher จริง (ไม่มีบัญชี), รูปแบบ key ที่ Ksher ให้จริง, ยังไม่ deploy (ยังไม่ต้องใช้ — ค่าเริ่มต้นยังเป็น Omise)
+- อนุมัติโดย: User
+
 ### CHG-046 | 2026-12-08 | กรอบเล็งบนไลฟ์วิว + ไม่ถ่ายทดสอบเอง (0.19.0)
 - คำขอ: "เพิ่ม Function ช่องเล็งรูปที่จะใช้เมื่อเอาไปใส่กรอบขณะกำลังถ่ายรูป"; "ยังตั้งค่าไม่เสร็จชอบถ่ายเอง ให้ตั้งเสร็จก่อนค่อยถ่าย ... ปิดไฟช่วยโฟกัสจากระบบหน่อย"
 - อ้างอิง: DEC-050, DEC-051, PRD v1.33 MODE-9

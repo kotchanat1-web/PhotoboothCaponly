@@ -17,6 +17,7 @@ interface Row {
   fee_vat_satang: number | null
   net_satang: number | null
   omise_charge_id: string | null
+  provider: string | null
   paid_at: string
   cancel_requested_at: string | null
   claimed_at: string | null
@@ -58,7 +59,7 @@ export function bangkok(iso: string): { date: string; time: string } {
 export async function report(env: AppEnv, range: { from: string; to: string }, booth = '') {
   const { results } = await env.DB.prepare(
     `SELECT c.id, c.booth_id, b.name AS booth_name, c.session_id, c.qty, c.amount_satang, c.fee_satang, c.fee_vat_satang, c.net_satang,
-            c.omise_charge_id, c.paid_at, c.cancel_requested_at, c.claimed_at
+            COALESCE(c.provider_ref, c.omise_charge_id) AS omise_charge_id, c.provider, c.paid_at, c.cancel_requested_at, c.claimed_at
      FROM charges c LEFT JOIN booths b ON b.id = c.booth_id
      WHERE c.status = 'successful' AND c.paid_at >= ? AND c.paid_at < ? AND (? = '' OR c.booth_id = ?)
      ORDER BY c.paid_at`
@@ -96,6 +97,8 @@ export async function report(env: AppEnv, range: { from: string; to: string }, b
       vat: r.fee_vat_satang,
       net: r.net_satang,
       omise: r.omise_charge_id,
+      // DEC-052: Ksher answers carry no fee → estimated from KSHER_MDR_PERCENT
+      feeEstimated: r.provider === 'ksher',
       // paid after the customer cancelled and never used by the booth → staff owe the customer
       refundDue: r.cancel_requested_at !== null && r.claimed_at === null
     }
@@ -134,7 +137,7 @@ export function toCsv(r: NonNullable<Awaited<ReturnType<typeof report>>>): strin
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
   const lines = [
-    ['วันที่', 'เวลา', 'ตู้', 'รอบ', 'จำนวนรูป', 'ยอดจ่าย (บาท)', 'ค่าธรรมเนียม (บาท)', 'VAT ค่าธรรมเนียม (บาท)', 'ยอดสุทธิ (บาท)', 'เลขรายการ Omise', 'หมายเหตุ'],
+    ['วันที่', 'เวลา', 'ตู้', 'รอบ', 'จำนวนรูป', 'ยอดจ่าย (บาท)', 'ค่าธรรมเนียม (บาท)', 'VAT ค่าธรรมเนียม (บาท)', 'ยอดสุทธิ (บาท)', 'เลขรายการผู้รับเงิน', 'หมายเหตุ'],
     ...r.rows.map((x) => [
       x.date,
       x.time,
@@ -146,7 +149,7 @@ export function toCsv(r: NonNullable<Awaited<ReturnType<typeof report>>>): strin
       baht(x.vat),
       baht(x.net),
       x.omise ?? '',
-      [x.fee === null ? 'ค่าธรรมเนียมยังไม่มาจาก Omise' : '', x.refundDue ? 'ลูกค้ายกเลิกแล้วเงินเข้า ต้องคืนเงิน' : ''].filter(Boolean).join('; ')
+      [x.fee === null ? 'ค่าธรรมเนียมยังไม่มาจาก Omise' : '', x.feeEstimated ? 'ค่าธรรมเนียม Ksher เป็นค่าประมาณจากเรท' : '', x.refundDue ? 'ลูกค้ายกเลิกแล้วเงินเข้า ต้องคืนเงิน' : ''].filter(Boolean).join('; ')
     ]),
     [],
     ['รวม', '', '', `${r.total.count} รายการ`, r.total.prints, baht(r.total.amount), baht(r.total.fee), baht(r.total.vat), baht(r.total.net), '', '']

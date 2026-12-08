@@ -3,8 +3,20 @@
 import { admin } from './admin'
 import { findSilentBooths, queueAlert, receiveStatus, sendAlerts } from './alerts'
 import type { AppEnv } from './env'
+import { Ksher, mchOrderNo } from './ksher'
 import { Omise, OmiseApiError, type OmiseCharge } from './omise'
-import { isFinal, judgeCharge, satangFromBaht, sha256Hex, constantTimeEqual, verifyOmiseSignature, type ChargeRow } from './verify'
+import {
+  isFinal,
+  judgeCharge,
+  judgeKsher,
+  estimateFees,
+  satangFromBaht,
+  sha256Hex,
+  constantTimeEqual,
+  verifyOmiseSignature,
+  type ChargeRow,
+  type Judgement
+} from './verify'
 
 export { BoothHub } from './hub'
 
@@ -23,6 +35,22 @@ const nowIso = () => new Date().toISOString()
 
 function omise(env: AppEnv): Omise | null {
   return env.OMISE_SECRET_KEY ? new Omise(env.OMISE_API_BASE, env.OMISE_SECRET_KEY) : null
+}
+
+/** DEC-052: who makes NEW charges. Existing charges are always checked with the provider that made them. */
+function provider(env: AppEnv): 'omise' | 'ksher' {
+  return (env.PAYMENT_PROVIDER ?? 'omise').trim().toLowerCase() === 'ksher' ? 'ksher' : 'omise'
+}
+
+/** DEC-052: null when Ksher is not set up; `problem` says why (missing secret, unreadable key). */
+function ksher(env: AppEnv): { client: Ksher | null; problem: string | null } {
+  if (!env.KSHER_APPID || !env.KSHER_PRIVATE_KEY) return { client: null, problem: 'KSHER_APPID / KSHER_PRIVATE_KEY not set' }
+  if (!env.KSHER_API_BASE) return { client: null, problem: 'KSHER_API_BASE not set' }
+  try {
+    return { client: new Ksher(env.KSHER_API_BASE, env.KSHER_APPID, env.KSHER_PRIVATE_KEY), problem: null }
+  } catch (e) {
+    return { client: null, problem: `KSHER_PRIVATE_KEY unreadable: ${String(e)}` }
+  }
 }
 
 async function audit(env: AppEnv, event: string, p: { boothId?: string | null; chargeId?: string | null; detail?: unknown } = {}): Promise<void> {
@@ -53,22 +81,50 @@ async function notifyBooth(env: AppEnv, boothId: string, chargeId: string, statu
   }
 }
 
-/**
- * Fetch the charge from Omise and apply the money rules (judgeCharge). Never moves a final status.
- * Returns the row as stored afterwards.
- */
-async function refreshFromOmise(env: AppEnv, row: ChargeRow, why: string, fetched?: OmiseCharge): Promise<ChargeRow> {
-  if (isFinal(row.status) || !row.omise_charge_id) return row
+type Fees = { fee: number; vat: number; net: number }
+/** What the provider says about one charge; null = could not ask this time (audited, tried again later). */
+type Asked = { j: Judgement; fees: Fees | null; detail: Record<string, unknown> } | null
+
+async function askOmise(env: AppEnv, row: ChargeRow, why: string, fetched?: OmiseCharge): Promise<Asked> {
   const client = omise(env)
-  if (!client) return row
+  if (!row.omise_charge_id || !client) return null
   let oc: OmiseCharge
   try {
     oc = fetched ?? (await client.getCharge(row.omise_charge_id))
   } catch (e) {
     await audit(env, 'omise.fetch_failed', { boothId: row.booth_id, chargeId: row.id, detail: { why, error: String(e) } })
-    return row
+    return null
   }
   const j = judgeCharge(row, oc)
+  return { j, fees: j.status === 'successful' ? feesOf(oc) : null, detail: { omise: oc.id, omiseStatus: oc.status, amount: oc.amount } }
+}
+
+/** DEC-052: order_query is the only source of truth for a Ksher charge (the notify body is never trusted). */
+async function askKsher(env: AppEnv, row: ChargeRow, why: string): Promise<Asked> {
+  const { client } = ksher(env)
+  if (!client) return null
+  let o
+  try {
+    o = await client.query(mchOrderNo(row.id))
+  } catch (e) {
+    await audit(env, 'ksher.fetch_failed', { boothId: row.booth_id, chargeId: row.id, detail: { why, error: String(e) } })
+    return null
+  }
+  if (o.ksher_order_no && !row.provider_ref) await env.DB.prepare('UPDATE charges SET provider_ref = ? WHERE id = ?').bind(o.ksher_order_no, row.id).run()
+  const j = judgeKsher(row, o, client.merchant)
+  const fees = j.status === 'successful' ? estimateFees(row.amount_satang, Number(env.KSHER_MDR_PERCENT ?? '0.5')) : null
+  return { j, fees, detail: { ksher: o.ksher_order_no ?? null, ksherResult: o.result ?? null, amount: o.total_fee ?? null } }
+}
+
+/**
+ * Ask the provider that made the charge and apply the money rules (judgeCharge / judgeKsher). Never moves a final status.
+ * Returns the row as stored afterwards.
+ */
+async function refreshFromProvider(env: AppEnv, row: ChargeRow, why: string, fetched?: OmiseCharge): Promise<ChargeRow> {
+  if (isFinal(row.status)) return row
+  const asked = (row.provider ?? 'omise') === 'ksher' ? await askKsher(env, row, why) : await askOmise(env, row, why, fetched)
+  if (!asked) return row
+  const { j, fees } = asked
   const checked = nowIso()
   if (j.status === 'pending') {
     await env.DB.prepare('UPDATE charges SET last_checked_at = ? WHERE id = ?').bind(checked, row.id).run()
@@ -76,7 +132,6 @@ async function refreshFromOmise(env: AppEnv, row: ChargeRow, why: string, fetche
   }
   const failure = j.status === 'successful' ? null : j.reason
   const paidAt = j.status === 'successful' ? j.paidAt : null
-  const fees = j.status === 'successful' ? feesOf(oc) : null
   // guarded update: only a non-final row can change (two webhooks racing → one wins, same result)
   const res = await env.DB.prepare(
     `UPDATE charges SET status = ?, failure = ?, paid_at = ?, last_checked_at = ?, fee_satang = ?, fee_vat_satang = ?, net_satang = ?
@@ -85,9 +140,9 @@ async function refreshFromOmise(env: AppEnv, row: ChargeRow, why: string, fetche
     .bind(j.status, failure, paidAt, checked, fees?.fee ?? null, fees?.vat ?? null, fees?.net ?? null, row.id)
     .run()
   if (res.meta.changes === 0) return (await getCharge(env, row.id)) ?? row
-  await audit(env, `charge.${j.status}`, { boothId: row.booth_id, chargeId: row.id, detail: { why, omise: oc.id, omiseStatus: oc.status, amount: oc.amount, failure } })
+  await audit(env, `charge.${j.status}`, { boothId: row.booth_id, chargeId: row.id, detail: { why, ...asked.detail, failure } })
   if (j.status === 'successful' && row.cancel_requested_at) {
-    // PromptPay cannot be refunded through Omise → staff must compensate (listed by /v1/charges/unclaimed)
+    // PromptPay cannot be refunded through Omise or Ksher's API → staff must compensate (listed by /v1/charges/unclaimed)
     await audit(env, 'charge.paid_after_cancel', { boothId: row.booth_id, chargeId: row.id, detail: { cancelRequestedAt: row.cancel_requested_at } })
     const b = await env.DB.prepare('SELECT name FROM booths WHERE id = ?').bind(row.booth_id).first<{ name: string }>()
     await queueAlert(env, row.booth_id, `⚠️ ${b?.name ?? row.booth_id}: เงินเข้าหลังลูกค้ายกเลิก ${row.amount_satang / 100} บาท ต้องชดเชย (${row.id})`)
@@ -107,7 +162,7 @@ export async function fillFees(env: AppEnv, limit = 20): Promise<number> {
   const client = omise(env)
   if (!client) return 0
   const { results } = await env.DB.prepare(
-    `SELECT id, omise_charge_id FROM charges WHERE status = 'successful' AND fee_satang IS NULL AND omise_charge_id IS NOT NULL ORDER BY paid_at DESC LIMIT ?`
+    `SELECT id, omise_charge_id FROM charges WHERE status = 'successful' AND fee_satang IS NULL AND omise_charge_id IS NOT NULL AND provider = 'omise' ORDER BY paid_at DESC LIMIT ?`
   )
     .bind(limit)
     .all<{ id: string; omise_charge_id: string }>()
@@ -151,16 +206,22 @@ async function health(env: AppEnv, booth: Booth): Promise<Response> {
   } catch (e) {
     problems.push(`database: ${String(e)}`)
   }
-  const client = omise(env)
-  if (!client) problems.push('OMISE_SECRET_KEY not set')
-  else {
-    try {
-      await client.ping()
-    } catch (e) {
-      problems.push(`omise: ${String(e)}`)
+  if (provider(env) === 'ksher') {
+    // DEC-052: Ksher has no "who am I" call — only the set-up is checked here; a dead Ksher shows when the QR is made
+    const { problem } = ksher(env)
+    if (problem) problems.push(problem)
+  } else {
+    const client = omise(env)
+    if (!client) problems.push('OMISE_SECRET_KEY not set')
+    else {
+      try {
+        await client.ping()
+      } catch (e) {
+        problems.push(`omise: ${String(e)}`)
+      }
     }
+    if (!env.OMISE_WEBHOOK_SECRET) problems.push('OMISE_WEBHOOK_SECRET not set')
   }
-  if (!env.OMISE_WEBHOOK_SECRET) problems.push('OMISE_WEBHOOK_SECRET not set')
   return json({ ok: problems.length === 0, booth: booth.id, problems, time: nowIso() }, problems.length ? 503 : 200)
 }
 
@@ -179,23 +240,48 @@ async function createCharge(req: Request, env: AppEnv, booth: Booth): Promise<Re
     await audit(env, 'charge.price_mismatch', { boothId: booth.id, detail: { sessionId, qty, boothAmount, serverSatang: price.amount_satang } })
     return json({ error: 'price_mismatch', message: 'booth price differs from server price', serverAmount: price.amount_satang / 100 }, 409)
   }
-  const client = omise(env)
-  if (!client) return fail(503, 'omise_not_configured')
+  const via = provider(env)
+  const client = via === 'omise' ? omise(env) : null
+  const k = via === 'ksher' ? ksher(env).client : null
+  if (via === 'omise' && !client) return fail(503, 'omise_not_configured')
+  if (via === 'ksher' && !k) return fail(503, 'ksher_not_configured')
 
   const id = `ch_${crypto.randomUUID().replace(/-/g, '')}`
   const created = new Date()
   const expiresAt = new Date(created.getTime() + Number(env.QR_EXPIRY_SEC) * 1000)
   await env.DB.prepare(
-    `INSERT INTO charges (id, booth_id, session_id, qty, amount_satang, currency, status, created_at, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'creating', ?, ?)`
+    `INSERT INTO charges (id, booth_id, session_id, qty, amount_satang, currency, status, created_at, expires_at, provider)
+     VALUES (?, ?, ?, ?, ?, ?, 'creating', ?, ?, ?)`
   )
-    .bind(id, booth.id, sessionId, qty, price.amount_satang, CURRENCY, created.toISOString(), expiresAt.toISOString())
+    .bind(id, booth.id, sessionId, qty, price.amount_satang, CURRENCY, created.toISOString(), expiresAt.toISOString(), via)
     .run()
+
+  if (k) {
+    // DEC-052: Ksher PromptPay — QR comes back in the same answer; Ksher calls /webhooks/ksher when paid
+    let made: { ksherOrderNo: string; qrImage: string }
+    try {
+      made = await k.createPromptPay({
+        mchOrderNo: mchOrderNo(id),
+        amountSatang: price.amount_satang,
+        expireSec: Number(env.QR_EXPIRY_SEC),
+        notifyUrl: `${new URL(req.url).origin}/webhooks/ksher`,
+        product: `photobooth ${booth.id}`,
+        deviceId: booth.id
+      })
+    } catch (e) {
+      await env.DB.prepare(`UPDATE charges SET status = 'error', failure = ? WHERE id = ?`).bind(String(e), id).run()
+      await audit(env, 'charge.create_failed', { boothId: booth.id, chargeId: id, detail: String(e) })
+      return fail(502, 'ksher_create_failed', String(e))
+    }
+    await env.DB.prepare(`UPDATE charges SET provider_ref = ?, status = 'pending' WHERE id = ?`).bind(made.ksherOrderNo || null, id).run()
+    await audit(env, 'charge.created', { boothId: booth.id, chargeId: id, detail: { ksher: made.ksherOrderNo, sessionId, qty, amountSatang: price.amount_satang } })
+    return json({ ...publicCharge({ ...(await getCharge(env, id))! }), qrImage: made.qrImage }, 201)
+  }
 
   let oc: OmiseCharge
   let qrImage: string
   try {
-    oc = await client.createPromptPayCharge({
+    oc = await client!.createPromptPayCharge({
       amountSatang: price.amount_satang,
       currency: CURRENCY,
       refId: id,
@@ -207,7 +293,7 @@ async function createCharge(req: Request, env: AppEnv, booth: Booth): Promise<Re
     if (!uri) throw new OmiseApiError(502, 'no_qr', 'charge has no scannable_code image')
     // store the Omise id before anything else can fail, so the charge can always be reconciled
     await env.DB.prepare(`UPDATE charges SET omise_charge_id = ?, status = 'pending' WHERE id = ?`).bind(oc.id, id).run()
-    qrImage = await client.qrDataUrl(uri)
+    qrImage = await client!.qrDataUrl(uri)
   } catch (e) {
     const known = await getCharge(env, id)
     if (!known?.omise_charge_id) await env.DB.prepare(`UPDATE charges SET status = 'error', failure = ? WHERE id = ?`).bind(String(e), id).run()
@@ -230,7 +316,7 @@ async function chargeStatus(env: AppEnv, booth: Booth, id: string): Promise<Resp
   let row = await ownCharge(env, booth, id)
   if (row instanceof Response) return row
   const last = row.last_checked_at ? Date.parse(row.last_checked_at) : 0
-  if (!isFinal(row.status) && Date.now() - last >= REFRESH_MIN_MS) row = await refreshFromOmise(env, row, 'booth_poll')
+  if (!isFinal(row.status) && Date.now() - last >= REFRESH_MIN_MS) row = await refreshFromProvider(env, row, 'booth_poll')
   return json(publicCharge(row))
 }
 
@@ -298,9 +384,35 @@ async function webhook(req: Request, env: AppEnv): Promise<Response> {
     await audit(env, 'webhook.unknown_charge', { detail: { key: ev.key, omiseId } })
     return json({ ignored: 'unknown charge' })
   }
-  // the webhook body itself is NOT trusted for the amount/status — refreshFromOmise fetches the charge again
-  const after = await refreshFromOmise(env, row, `webhook ${ev.key}`)
+  // the webhook body itself is NOT trusted for the amount/status — refreshFromProvider fetches the charge again
+  const after = await refreshFromProvider(env, row, `webhook ${ev.key}`)
   return json({ chargeId: after.id, status: after.status })
+}
+
+/**
+ * DEC-052: Ksher → us after a payment (text/plain JSON). Only our order number is taken from it; the result comes
+ * from order_query. Ksher retries until it gets {"result":"SUCCESS","msg":"OK"} — we say that once the charge is
+ * settled on our side (or is not ours), otherwise FAIL so it calls again (the cron checks too).
+ */
+async function webhookKsher(req: Request, env: AppEnv): Promise<Response> {
+  const done = () => json({ result: 'SUCCESS', msg: 'OK' })
+  const raw = await req.text()
+  type Notify = { data?: { mch_order_no?: unknown } } | null
+  let body: Notify
+  try {
+    body = JSON.parse(raw) as Notify
+  } catch {
+    await audit(env, 'webhook.ksher_bad_body', { detail: raw.slice(0, 300) })
+    return json({ result: 'FAIL', msg: 'bad body' }, 400)
+  }
+  const no = body?.data?.mch_order_no
+  const row = typeof no === 'string' && /^[0-9a-f]{32}$/.test(no) ? await getCharge(env, `ch_${no}`) : null
+  if (!row || row.provider !== 'ksher') {
+    await audit(env, 'webhook.unknown_charge', { detail: { ksher: String(no) } })
+    return done()
+  }
+  const after = await refreshFromProvider(env, row, 'webhook ksher')
+  return isFinal(after.status) ? done() : json({ result: 'FAIL', msg: 'not confirmed yet' })
 }
 
 /** Cron: catch webhooks that never arrived; give up on charges long past expiry. */
@@ -310,10 +422,10 @@ export async function reconcile(env: AppEnv): Promise<{ checked: number; expired
   let checked = 0
   let expired = 0
   for (const row of results) {
-    const after = await refreshFromOmise(env, row, 'cron')
+    const after = await refreshFromProvider(env, row, 'cron')
     checked++
     if (after.status === 'pending' && Date.now() - Date.parse(row.created_at) > grace) {
-      const r = await env.DB.prepare(`UPDATE charges SET status = 'expired', failure = 'no result from Omise within grace' WHERE id = ? AND status = 'pending'`)
+      const r = await env.DB.prepare(`UPDATE charges SET status = 'expired', failure = 'no result from the payment provider within grace' WHERE id = ? AND status = 'pending'`)
         .bind(row.id)
         .run()
       if (r.meta.changes) {
@@ -332,6 +444,7 @@ export default {
     const path = url.pathname
     try {
       if (req.method === 'POST' && path === '/webhooks/omise') return await webhook(req, env)
+      if (req.method === 'POST' && path === '/webhooks/ksher') return await webhookKsher(req, env)
       if (path === '/admin' || path.startsWith('/admin/')) return await admin(req, env, path)
 
       if (!path.startsWith('/v1/')) return fail(404, 'not_found')

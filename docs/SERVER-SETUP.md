@@ -72,6 +72,27 @@ npx wrangler dev --local --port 8787 --test-scheduled
 9. ทดสอบ: ตู้ → เลือก 1 ใบ → QR ขึ้น → Omise dashboard (test) → Charges → charge ล่าสุด → Actions → **Mark as paid** (ภายใน 2 นาที ก่อน QR หมดอายุ) → ตู้ต้องไปหน้าเลือกกรอบ
 10. ใช้จริง: เปลี่ยนข้อ 6–7 เป็น live key / live webhook
 
+## ค. ใช้ Ksher แทน Omise (DEC-052) — User ทำเอง ห้ามส่ง key ในแชท
+ค่าธรรมเนียม PromptPay ของ Ksher ต่ำกว่า Omise (หน้าเว็บ Ksher: 0.5% หรือ 0.4% ถ้าเข้าเงื่อนไข; Omise 1.65%) — ยืนยันเรทจริงกับ Ksher ตอนสมัคร
+1. สมัคร Ksher ขอเปิด **PromptPay ผ่าน API** และขอบัญชีทดสอบ (test merchant) ถ้ามี
+2. เข้า https://merchant.ksher.net → ดาวน์โหลด **private key** (ไฟล์ .pem) และดูเลขร้านค้า (Merchant No.) — appid คือ `mch` ตามด้วยเลขร้าน เช่น `mch12345`
+3. ใส่ความลับ (ใน `server/`; วางค่าเมื่อระบบถาม; private key วางทั้งไฟล์รวมบรรทัด BEGIN/END):
+   ```
+   npx.cmd wrangler secret put KSHER_APPID
+   Get-Content <ไฟล์ key>.pem -Raw | npx.cmd wrangler secret put KSHER_PRIVATE_KEY
+   ```
+4. แก้ `server/wrangler.jsonc` → `"PAYMENT_PROVIDER": "ksher"` และ `"KSHER_MDR_PERCENT"` = เรทที่ได้จริง (ใช้ประมาณค่าธรรมเนียมในรายงาน เพราะ Ksher ไม่ส่งค่าธรรมเนียมรายรายการมา)
+5. `npx.cmd wrangler d1 migrations apply photobooth --remote` (เพิ่มช่อง provider) → `npx.cmd wrangler deploy`
+6. ทดสอบ: ตู้ → เลือก 1 ใบ → QR ขึ้น → จ่ายจริงยอดเล็กหรือใช้บัญชีทดสอบ → ตู้ต้องไปหน้าเลือกกรอบ; `/admin` ต้องเห็นรายการ
+7. กลับไปใช้ Omise: `"PAYMENT_PROVIDER": "omise"` แล้ว deploy — รายการเก่าของแต่ละเจ้ายังตรวจกับเจ้าของมันเอง
+
+ข้อจำกัด Ksher (จากเอกสาร api.ksher.net 2026-12-08):
+- Ksher แจ้งผลที่ `/webhooks/ksher` (server ใส่ URL ให้เองตอนสร้าง QR) — server ไม่เชื่อข้อมูลในข้อความ แต่ถาม `order_query` ซ้ำทุกครั้ง จึงไม่ต้องใช้ public key ของ Ksher
+- คืนเงิน PromptPay ผ่าน API ไม่ได้ (เอกสาร refund ไม่มีช่อง promptpay) → เงินเข้าหลังลูกค้ายกเลิกยังต้องชดเชยเอง เหมือน Omise
+- ตรวจสุขภาพก่อนรับเงิน (`/v1/health`) ตรวจแค่ว่าตั้ง appid/key แล้วและ key อ่านได้ — Ksher ไม่มีคำสั่งเช็กการเชื่อมต่อ ถ้า Ksher ล่มจะรู้ตอนสร้าง QR ไม่ได้
+- Ksher โอนเงินเข้าบัญชีขั้นต่ำ 100 บาทต่อช่องทาง (ไม่มีค่าโอน)
+- ยังไม่ได้ทดสอบกับ Ksher จริง (ทดสอบกับ Ksher จำลองเท่านั้น) *(รอบัญชี)*
+
 ## รายงานยอดขาย (DEC-034)
 - ตั้งรหัสผ่านครั้งเดียว (User พิมพ์เอง ยาวอย่างน้อย 12 ตัว): `npx.cmd wrangler secret put ADMIN_PASSWORD`
 - เปิด `https://photobooth-payments.photobooth-payments.workers.dev/admin` → เบราว์เซอร์ถามชื่อและรหัส (ชื่ออะไรก็ได้)

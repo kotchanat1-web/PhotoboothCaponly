@@ -1,4 +1,6 @@
 // The money rules. Pure functions — unit tested with known answers.
+import type { KsherOrder } from './ksher'
+import { mchOrderNo, paidAtIso } from './ksher'
 import type { OmiseCharge } from './omise'
 
 export interface ChargeRow {
@@ -20,6 +22,10 @@ export interface ChargeRow {
   fee_satang?: number | null
   fee_vat_satang?: number | null
   net_satang?: number | null
+  /** DEC-052: who holds the money for this charge ('omise' for every row made before Ksher) */
+  provider?: string | null
+  /** DEC-052: the provider's own order number (Ksher ksher_order_no); Omise keeps using omise_charge_id */
+  provider_ref?: string | null
 }
 
 export type Judgement =
@@ -56,6 +62,38 @@ export function judgeCharge(row: ChargeRow, oc: OmiseCharge): Judgement {
     default:
       return { status: 'mismatch', reason: `unknown Omise status ${oc.status}` }
   }
+}
+
+/**
+ * DEC-052 — the same rule for Ksher (BR-07): paid ONLY when order_query says SUCCESS for OUR order number,
+ * this merchant, the exact amount and THB. Everything else that is not final at Ksher stays pending
+ * (NOTPAY / USERPAYING / PAYERROR can still be paid, says Ksher); the cron gives up after expiry + grace.
+ */
+export function judgeKsher(row: ChargeRow, o: KsherOrder, appid: string): Judgement {
+  const ours = mchOrderNo(row.id)
+  switch (o.result) {
+    case 'SUCCESS': {
+      if (o.mch_order_no !== ours) return { status: 'mismatch', reason: `mch_order_no ${String(o.mch_order_no)} != ${ours}` }
+      if (o.appid !== undefined && o.appid !== appid) return { status: 'mismatch', reason: `appid ${o.appid} != ${appid}` }
+      if (Number(o.total_fee) !== row.amount_satang) return { status: 'mismatch', reason: `amount ${String(o.total_fee)} != ${row.amount_satang}` }
+      if ((o.fee_type ?? 'THB').toUpperCase() !== row.currency.toUpperCase()) return { status: 'mismatch', reason: `currency ${String(o.fee_type)} != ${row.currency}` }
+      return { status: 'successful', paidAt: paidAtIso(o.time_end) ?? new Date().toISOString() }
+    }
+    case 'CLOSED':
+      return { status: 'expired', reason: 'closed at Ksher' }
+    case 'REFUND':
+      return { status: 'mismatch', reason: 'refunded at Ksher before we saw it paid' }
+    default:
+      return { status: 'pending' }
+  }
+}
+
+/** DEC-052: Ksher's answers carry no fee → estimate from the MDR rate we were given (percent), VAT 7 % on the fee. */
+export function estimateFees(amountSatang: number, mdrPercent: number): { fee: number; vat: number; net: number } | null {
+  if (!Number.isFinite(mdrPercent) || mdrPercent < 0) return null
+  const fee = Math.round((amountSatang * mdrPercent) / 100)
+  const vat = Math.round(fee * 0.07)
+  return { fee, vat, net: amountSatang - fee - vat }
 }
 
 /** Final states never change again — a late webhook cannot turn "mismatch" into paid, nor "successful" into failed. */

@@ -1,9 +1,10 @@
 # PRD — Photobooth (ระบบของเราเอง)
-เวอร์ชัน: 1.33 | อัปเดต: 2026-12-08 | ระดับโปรเจกต์: L (DEC-001)
+เวอร์ชัน: 1.34 | อัปเดต: 2026-12-08 | ระดับโปรเจกต์: L (DEC-001)
 
 > ต้นฉบับ v1.0 (รายละเอียดระบบเดิม As-Is ทั้งหมด: flow จาก log, background jobs, ไฟล์, relay protocol) อยู่ที่ `docs/archive/PRD-v1.0-original.md` — ใช้อ้างอิงได้ ไม่ต้องคัดลอกซ้ำที่นี่
 > การเปลี่ยนจาก v1.0 → v1.1: DEC-003, DEC-004, DEC-005, DEC-006
 > การเปลี่ยนจาก v1.1 → v1.2: DEC-007, DEC-008, DEC-009, DEC-010 (หัวข้อ 8)
+> การเปลี่ยนจาก v1.33 → v1.34: DEC-052 (PAY-8)
 > การเปลี่ยนจาก v1.32 → v1.33: DEC-050 (MODE-9), DEC-051 (MODE-9)
 > การเปลี่ยนจาก v1.31 → v1.32: DEC-049 (MODE-9)
 > การเปลี่ยนจาก v1.30 → v1.31: DEC-048 (MODE-9)
@@ -112,7 +113,7 @@ Priority: **P0** = ต้องมีในเวอร์ชันแรก, **
 | PAY-5 | โหมดฟรี — ย้ายไปอยู่ภายใต้ MODE-3 (DEC-005) | P0 |
 | PAY-6 | เงินสด (เครื่องรับธนบัตร/เหรียญ) | P2 |
 | PAY-7 | กันจ่ายซ้ำ/จ่ายแล้วแต่ตู้ไม่รู้: ทุก transaction มี UUID, สถานะ, reconcile กับ server — `ref_id` ที่ Omise, claim/unclaimed, audit log (DEC-019) | P0 |
-| PAY-8 | Payment gateway เป็น interface สลับผู้ให้บริการได้; มี provider `mock` สำหรับพัฒนา/ทดสอบ; provider จริงตัวแรก = Omise (Opn Payments) (DEC-006) | P0 |
+| PAY-8 | Payment gateway เป็น interface สลับผู้ให้บริการได้; มี provider `mock` สำหรับพัฒนา/ทดสอบ; provider จริงตัวแรก = Omise (Opn Payments) (DEC-006); ตัวที่สอง = Ksher เลือกที่ server ด้วย `PAYMENT_PROVIDER` (DEC-052) | P0 |
 
 #### 3.4 กรอบรูป (Templates)
 | ID | Requirement | P |

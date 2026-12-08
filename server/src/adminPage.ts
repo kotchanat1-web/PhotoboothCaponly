@@ -181,7 +181,7 @@ export const REPORT_PAGE = `<!doctype html>
         d.rows.map((x, i) => el('tr', {}, td(i + 1), td(x.date + ' ' + x.time), td(x.booth), td('PromptPay'), td(x.qty, 'n'), td(money(x.amount), 'n'),
           td(x.fee == null ? '-' : money(x.fee + x.vat), 'n'), td(money(x.net), 'n'), td(x.refundDue ? 'ต้องคืนเงิน' : x.fee == null ? 'รอค่าธรรมเนียม' : '', x.refundDue ? 'hot' : null))),
         d.rows.length ? el('tr', {}, td('รวม'), td(''), td(''), td(d.total.count + ' ครั้ง'), td(d.total.prints, 'n'), td(money(d.total.amount), 'n'), td(money(d.total.fee + d.total.vat), 'n'), td(money(d.total.net), 'n'), td('')) : null),
-      el('p', { class: 'soft', text: 'เวลาไทย นับเฉพาะรายการที่จ่ายสำเร็จ ค่าธรรมเนียมรวม VAT ตามที่ Omise คิดจริง คูปองไม่ผ่าน server จึงไม่อยู่ในรายงานนี้' }))
+      el('p', { class: 'soft', text: 'เวลาไทย นับเฉพาะรายการที่จ่ายสำเร็จ ค่าธรรมเนียมรวม VAT ตามที่ Omise คิดจริง (Ksher เป็นค่าประมาณจากเรท) คูปองไม่ผ่าน server จึงไม่อยู่ในรายงานนี้' }))
   }
 
   async function daily() {
@@ -200,7 +200,7 @@ export const REPORT_PAGE = `<!doctype html>
     show(f.node, warnings(d), el('h1', { text: 'สรุปรวมตามเครื่อง' }),
       el('div', { class: 'tiles' },
         el('div', { class: 'tile' }, el('span', { text: 'ยอดที่ลูกค้าจ่าย' }), el('b', { text: money(d.total.amount) })),
-        el('div', { class: 'tile warn' }, el('span', { text: 'ค่าธรรมเนียม Omise รวม VAT' }), el('b', { text: money(d.total.fee + d.total.vat) })),
+        el('div', { class: 'tile warn' }, el('span', { text: 'ค่าธรรมเนียมรวม VAT' }), el('b', { text: money(d.total.fee + d.total.vat) })),
         el('div', { class: 'tile ok' }, el('span', { text: 'ยอดสุทธิเข้าบัญชี' }), el('b', { text: money(d.total.net) })),
         el('div', { class: 'tile off' }, el('span', { text: 'จำนวนครั้ง / รูป' }), el('b', { text: d.total.count + ' / ' + d.total.prints }))),
       table(['ลำดับ', 'เครื่อง'].concat(SUM_HEADS), d.booths.map((x, i) => el('tr', {}, td(i + 1), td(x.name), sumCells(x))),
