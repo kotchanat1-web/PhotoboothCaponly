@@ -59,7 +59,8 @@
     "smooth": 0,
     "blemish": false,
     "boothStep": true,
-    "looksDir": ""
+    "looksDir": "",
+    "highlights": true
   },
   "event": { "printCopies": 1, "doneSec": 10 },
   "studio": {

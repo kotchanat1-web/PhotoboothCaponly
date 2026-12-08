@@ -79,7 +79,15 @@ export interface BoothConfig {
    * smooth / blemish = how every photo starts. looksDir = folder with .cube files, "" = "filters" in the data folder.
    * boothStep = customers of a booth choose; false = the starting values are used without asking.
    */
-  edit: { looks: string[]; smooth: PhotoEdit['smooth']; blemish: boolean; boothStep: boolean; looksDir: string }
+  edit: {
+    looks: string[]
+    smooth: PhotoEdit['smooth']
+    blemish: boolean
+    boothStep: boolean
+    looksDir: string
+    /** DEC-053: pull highlights down a little, only in photos whose faces are burnt white */
+    highlights: boolean
+  }
   /** MODE-3 details pending User — prints per session in event mode (M1-2 Q2) */
   /** DEC-036: doneSec = how long the finished print stays on the guest screen */
   event: { printCopies: number; doneSec: number }
@@ -190,6 +198,7 @@ export function validateConfig(c: BoothConfig): string[] {
 
   if (!Array.isArray(c.edit.looks) || c.edit.looks.some((l) => typeof l !== 'string')) errors.push('edit.looks must be a list of filter ids')
   // 1–3 were steps until version 0.5.0; as percent they would silently do nothing
+  if (typeof c.edit.highlights !== 'boolean') errors.push('edit.highlights must be true or false')
   if (!isSmooth(c.edit.smooth) || [1, 2, 3].includes(c.edit.smooth)) errors.push('edit.smooth is a percentage: 0 (off) or 5 to 100')
 
   const relay = c.relay

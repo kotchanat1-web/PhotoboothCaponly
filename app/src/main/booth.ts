@@ -125,7 +125,7 @@ const looksDir = resolve(config.edit.looksDir || join(dataDir, 'filters'))
 const { looks, errors: lookErrors } = loadLooks(looksDir)
 for (const e of lookErrors) logger.log('error', 'look.invalid', e)
 const faceExe = app.isPackaged ? join(process.resourcesPath, 'face', 'PhotoboothFace.exe') : join(app.getAppPath(), 'vendor', 'face', 'PhotoboothFace.exe')
-const editor = new PhotoEditor(looks, new FaceFinder(faceExe, logger))
+const editor = new PhotoEditor(looks, new FaceFinder(faceExe, logger), { highlights: config.edit.highlights })
 
 const switches = createSwitches(config.relay, logger)
 

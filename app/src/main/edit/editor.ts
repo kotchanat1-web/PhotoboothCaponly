@@ -4,6 +4,7 @@ import { isEdited, type LookInfo, type PhotoEdit } from '../../shared/edit'
 import { renderTemplate, type Box, type SlotEdit } from '../compose'
 import type { TemplateDef } from '../templates'
 import type { FaceFinder } from './faces'
+import { overExposure, softenHighlights } from './highlights'
 import { applyLook, type Look } from './looks'
 import { retouch } from './retouch'
 
@@ -15,9 +16,22 @@ const PREVIEWS_KEPT = 80
 export class PhotoEditor {
   readonly looks: LookInfo[]
   private small = new Map<string, Promise<Canvas>>()
+  /** DEC-053: how burnt the faces of each photo are (0 = fine), worked out once per photo */
+  private burnt = new Map<string, Promise<number>>()
+  private protect: boolean
 
-  constructor(private all: Look[], private finder: FaceFinder) {
+  constructor(
+    private all: Look[],
+    private finder: FaceFinder,
+    opts: { highlights?: boolean } = {}
+  ) {
     this.looks = all.map(({ id, name }) => ({ id, name }))
+    this.protect = opts.highlights === true
+  }
+
+  /** DEC-053: with highlight protection on, every photo goes through apply() (it changes only those with burnt faces) */
+  private needs(e: PhotoEdit): boolean {
+    return this.protect || isEdited(e)
   }
 
   /** For composeLargePhotos: edits each photo at print size, after it was cut to its place in the frame. */
@@ -27,7 +41,7 @@ export class PhotoEditor {
   }
 
   forPrint(e: PhotoEdit): SlotEdit | undefined {
-    if (!isEdited(e)) return undefined
+    if (!this.needs(e)) return undefined
     return async (slot, path, whole) => this.apply(slot, e, await this.key(path), path, whole)
   }
 
@@ -39,26 +53,28 @@ export class PhotoEditor {
     const g = c.getContext('2d')
     g.imageSmoothingQuality = 'high'
     g.drawImage(img, 0, 0, c.width, c.height)
-    if (isEdited(e)) await this.apply(c, e, await this.key(path), path, { x: 0, y: 0, w: c.width, h: c.height })
+    if (this.needs(e)) await this.apply(c, e, await this.key(path), path, { x: 0, y: 0, w: c.width, h: c.height })
     return c
   }
 
   /** A small edited copy of a photo; `from` may be an existing thumbnail of it. */
   async preview(path: string, e: PhotoEdit, from = path): Promise<Canvas> {
     const key = await this.key(path)
-    const id = `${key}|${from}|${e.look}|${e.smooth}|${e.blemish}|${e.moles === true}`
+    const raw = e === RAW
+    const id = `${key}|${from}|${raw ? 'raw' : `${e.look}|${e.smooth}|${e.blemish}|${e.moles === true}`}`
     const old = this.small.get(id)
     if (old) return old
     const made = (async () => {
       const c = createCanvas(1, 1)
       const g = c.getContext('2d')
-      const src = isEdited(e) ? await this.preview(path, { look: '', smooth: 0, blemish: false }, from) : await loadImage(from)
+      // the small copy as taken is made once and shared by every way of editing it
+      const src = !raw && this.needs(e) ? await this.preview(path, RAW, from) : await loadImage(from)
       const s = Math.min(1, SMALL / Math.max(src.width, src.height))
       c.width = Math.max(1, Math.round(src.width * s))
       c.height = Math.max(1, Math.round(src.height * s))
       g.imageSmoothingQuality = 'high'
       g.drawImage(src, 0, 0, c.width, c.height)
-      if (isEdited(e)) await this.apply(c, e, key, path, { x: 0, y: 0, w: c.width, h: c.height })
+      if (!raw && this.needs(e)) await this.apply(c, e, key, path, { x: 0, y: 0, w: c.width, h: c.height })
       return c
     })()
     this.small.set(id, made)
@@ -90,12 +106,30 @@ export class PhotoEditor {
     const g = c.getContext('2d')
     g.imageSmoothingQuality = 'high'
     g.drawImage(img, box.x, box.y, box.w, box.h, 0, 0, c.width, c.height)
-    if (isEdited(e)) await this.apply(c, e, key, path, { x: -box.x * s, y: -box.y * s, w: img.width * s, h: img.height * s })
+    if (this.needs(e)) await this.apply(c, e, key, path, { x: -box.x * s, y: -box.y * s, w: img.width * s, h: img.height * s })
     return c.encode('jpeg', 88).then((b) => Buffer.from(b))
   }
 
   async previewPhoto(path: string, e: PhotoEdit, height: number): Promise<Buffer> {
     return toJpeg(await this.preview(path, e), height)
+  }
+
+  /** DEC-053: 0 when no face is too bright (or faces cannot be found here); judged on the whole photo, once. */
+  burntOf(key: string, path: string): Promise<number> {
+    const old = this.burnt.get(key)
+    if (old) return old
+    const made = (async () => {
+      const img = await loadImage(path)
+      const faces = await this.finder.of(key, async () => img)
+      if (!faces.length) return 0
+      const s = Math.min(1, SMALL / Math.max(img.width, img.height))
+      const c = createCanvas(Math.max(1, Math.round(img.width * s)), Math.max(1, Math.round(img.height * s)))
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+      return overExposure(c.getContext('2d').getImageData(0, 0, c.width, c.height), faces)
+    })().catch(() => 0)
+    this.burnt.set(key, made)
+    if (this.burnt.size > PREVIEWS_KEPT) this.burnt.delete(this.burnt.keys().next().value!)
+    return made
   }
 
   private async key(path: string): Promise<string> {
@@ -105,6 +139,13 @@ export class PhotoEditor {
 
   /** `whole` = where the whole photo lies, in pixels of `canvas` (parts of it may be outside) */
   private async apply(canvas: Canvas, e: PhotoEdit, key: string, path: string, whole: Box): Promise<void> {
+    const burnt = this.protect ? await this.burntOf(key, path) : 0
+    if (burnt > 0) {
+      const g = canvas.getContext('2d')
+      const img = g.getImageData(0, 0, canvas.width, canvas.height)
+      await softenHighlights(img, burnt)
+      g.putImageData(img, 0, 0)
+    }
     if (e.smooth > 0 || e.blemish) {
       const faces = await this.finder.of(key, () => loadImage(path))
       const here = faces
@@ -120,6 +161,9 @@ export class PhotoEditor {
     g.putImageData(img, 0, 0)
   }
 }
+
+/** A preview "as taken": shared by every edit of the photo, never edited itself. */
+const RAW: PhotoEdit = { look: '', smooth: 0, blemish: false }
 
 /** Head and shoulders around a face (face box in 0–1 of the photo) → pixels of the photo, kept inside it. */
 export function faceCrop(f: { x: number; y: number; w: number; h: number }, width: number, height: number): { x: number; y: number; w: number; h: number } {
