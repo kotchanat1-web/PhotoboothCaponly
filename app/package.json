@@ -1,6 +1,6 @@
 {
   "name": "photobooth",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": true,
   "description": "Photobooth kiosk/event app (PRD v1.2)",
   "main": "out/main/index.js",

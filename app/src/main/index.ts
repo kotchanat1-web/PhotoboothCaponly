@@ -22,7 +22,9 @@ import { FileLogger } from './logger'
 import { composeLargePhotos } from './compose'
 import { PhotoEditor } from './edit/editor'
 import { BoothShare } from './boothShare'
-import { FaceFinder } from './edit/faces'
+import { FaceFinder, findFaces } from './edit/faces'
+import { faceToFocus } from './liveBrightness'
+import { loadImage } from '@napi-rs/canvas'
 import { loadLooks } from './edit/looks'
 import { BoothMachine } from './machine'
 import { makeMotion } from './motion'
@@ -162,6 +164,18 @@ function matchingLiveView(cam: CameraDriver): CameraDriver {
     id: cam.id,
     liveViewSource: cam.liveViewSource,
     detect: () => cam.detect(),
+    // DEC-041: focus on the biggest face in the live view (none found → where the camera's focus area is)
+    prepare: builtin
+      ? async () => {
+          const t0 = Date.now()
+          const faces = await liveFrame()
+            .then(async (f) => findFaces(faceExe, await loadImage(f)))
+            .catch(() => [])
+          const point = faceToFocus(faces)
+          await builtin.focus(point ?? undefined)
+          logger.log('info', 'camera.focus', { faces: faces.length, point, ms: Date.now() - t0 })
+        }
+      : undefined,
     recover: cam.recover && (() => cam.recover!()),
     capture: async (dest: string) => {
       const before = await liveFrame().catch(() => null)

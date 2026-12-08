@@ -39,6 +39,8 @@ export interface MachineDeps {
 }
 
 const PRE_PAYMENT: StateName[] = ['SelectPayment', 'SelectQty']
+/** DEC-041: how long before the shot the camera is told to focus */
+const FOCUS_LEAD_MS = 2000
 
 /**
  * Booth session state machine (PRD v1.3 section 5).
@@ -244,9 +246,21 @@ export class BoothMachine {
     if (state === 'Idle') void this.onIdle()
     if (state === 'CheckDevices') void this.checkDevices(epoch)
     if (state === 'Shooting') void this.shoot(epoch)
+    if (state === 'Countdown') this.focusBeforeShot(epoch)
     if (state === 'RecoverCamera') void this.recoverCamera(epoch)
     if (state === 'Compose') void this.compose(epoch)
     if (state === 'Print') void this.print(epoch)
+  }
+
+  /** DEC-041: about 2 s before the shot, let the camera focus (on the face); never holds the shot up */
+  private focusBeforeShot(epoch: number): void {
+    const prepare = this.d.camera.prepare
+    if (!prepare) return
+    const ms = Math.max(0, this.d.config.capture.countdownSec * 1000 - FOCUS_LEAD_MS)
+    setTimeout(() => {
+      if (epoch !== this.epoch || this.snap.state !== 'Countdown') return
+      prepare.call(this.d.camera).catch((e: unknown) => this.d.logger.log('warn', 'camera.focus_failed', { error: e instanceof Error ? e.message : String(e) }))
+    }, ms)
   }
 
   private async onIdle(): Promise<void> {

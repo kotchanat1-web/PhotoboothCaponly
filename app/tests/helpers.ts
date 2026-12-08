@@ -43,6 +43,7 @@ export class StubCamera implements CameraDriver {
   detectResults: CameraStatus[] = []
   captureImpl: (p: string) => Promise<void> = async () => {}
   captured: string[] = []
+  prepare?: () => Promise<void>
   async detect(): Promise<CameraStatus> {
     return this.detectResults.shift() ?? { ready: true, model: 'stub' }
   }

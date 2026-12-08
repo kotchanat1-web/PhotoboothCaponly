@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { createCanvas } from '@napi-rs/canvas'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DigicamCamera, keepChoice, type DigicamExposure } from '../src/main/drivers/camera/digicam'
-import { blend, gainFor, loadGain, MAX_GAIN, meanBrightness, MIN_GAIN, saveGain } from '../src/main/liveBrightness'
+import { blend, faceToFocus, gainFor, loadGain, MAX_GAIN, meanBrightness, MIN_GAIN, saveGain } from '../src/main/liveBrightness'
 
 const tmp: string[] = []
 afterEach(() => {
@@ -71,6 +71,11 @@ describe('DEC-040 live view as bright as the photo', () => {
     expect(gainFor(0, 120)).toBeNull() // black frame: says nothing
     expect(blend(null, 3)).toBe(3)
     expect(blend(3, 5)).toBe(4)
+  })
+
+  it('DEC-041: focus on the biggest face, at the eyes; no face → null', () => {
+    expect(faceToFocus([])).toBeNull()
+    expect(faceToFocus([{ x: 0.1, y: 0.1, w: 0.1, h: 0.1 }, { x: 0.5, y: 0.2, w: 0.2, h: 0.3 }])).toEqual({ x: 0.6, y: 0.32 })
   })
 
   it('remembers the factor across restarts; a bad file = 1', () => {

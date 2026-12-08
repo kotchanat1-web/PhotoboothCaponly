@@ -27,7 +27,8 @@
 - **Nikon ในโหมด Event (CHG-033, DEC-038)** — ทดสอบกับ D7100 จริงครบรอบแล้ว (ปริ้นเตอร์ยังจำลอง); กล้องต้องมีการ์ด; ถ้า digiCamControl ตอบ OK แต่ไม่ถ่าย ให้ปิด-เปิด digiCamControl ใหม่
 - **ตัวคุมกล้องของเรากับ Nikon (CHG-034)** — D7100 ถ่ายครบรอบโหมด Event ได้โดยไม่ต้องมี digiCamControl; เครื่องนี้ใช้ `builtin` อยู่; ยังไม่ได้ทดสอบดึงสาย/กล้องหลับ/ถ่ายยาว
 - **ปรับค่ากล้องจากโปรแกรม + ไลฟ์วิวสว่างเท่ารูปจริง (CHG-035, DEC-039/040)** — แถบ Shutter/F/ISO/WB บนหน้าคนคุม; Shutter/F ต้องหมุนกล้องเป็น M
-- PRD v1.24, DEC-001..040
+- **โฟกัสที่หน้าก่อนถ่าย (CHG-036, DEC-041)** — เฉพาะตัวคุมกล้องของเรา (`builtin`); `PhotoboothCamera.exe` ต้อง build ใหม่ด้วย `node scripts/build-camera.mjs`
+- PRD v1.24, DEC-001..041
 - Business rules (PRD หัวข้อ 4) ยังเป็นร่างเสนอ BR-01..07 — ยังไม่ล็อก 🔒 (โค้ดทำตามร่างไว้แล้ว: BR-01, BR-02, BR-05, BR-06)
 - เครื่องพัฒนา Windows ตอนนี้ (2026-12-04): `local.json` = โหมด `studio` งาน `demo`, โฟลเดอร์กล้อง `D:/EventPhotos/demo-camera`, รูปตัวอย่าง `D:/EventPhotos/demo-samples`; กลับโหมดตู้ = ลบ `"mode"`; เปิดโปรแกรมด้วย `start-photobooth.cmd`
 

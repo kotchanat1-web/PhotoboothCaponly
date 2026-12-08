@@ -48,3 +48,11 @@ export function saveGain(file: string, gain: number): void {
     // only a convenience: the next shot measures again
   }
 }
+
+/** DEC-041: where to focus for these faces (parts 0..1): the biggest one, a little above its middle (the eyes) */
+export function faceToFocus(faces: { x: number; y: number; w: number; h: number }[]): { x: number; y: number } | null {
+  const f = [...faces].sort((a, b) => b.w * b.h - a.w * a.h)[0]
+  if (!f) return null
+  const r = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 1000) / 1000
+  return { x: r(f.x + f.w / 2), y: r(f.y + f.h * 0.4) }
+}

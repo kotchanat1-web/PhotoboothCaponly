@@ -51,6 +51,11 @@ static class Program
     static DateTime liveTried = DateTime.MinValue;
     static bool liveOn;
     static byte[] lastFrame;
+    /// <summary>DEC-041: the size live view focus positions are given in (Nikon: the sensor's), from the last frame</summary>
+    static int lvWidth, lvHeight;
+    /// <summary>DEC-041: focused on the face just now → the shot must not focus again (it would pick the background)</summary>
+    static DateTime focusedAt = DateTime.MinValue;
+    const int FocusKeepsMs = 8000;
 
     [STAThread]
     static int Main(string[] args)
@@ -169,6 +174,7 @@ static class Program
             case "set": return Set(Text(req, "key"), Text(req, "value"));
             case "capture": return Capture(Text(req, "file"), Number(req, "timeoutMs", 20000));
             case "frame": return Frame();
+            case "focus": return Focus(Fraction(req, "x"), Fraction(req, "y"));
             case "sim": if (sim != null) { sim.Do(Text(req, "do"), manager); return null; } break;
         }
         throw new Exception("unknown request");
@@ -274,7 +280,10 @@ static class Program
         {
             try
             {
-                c.CapturePhoto();
+                // DEC-041: focused on the face a moment ago → keep that focus
+                if ((DateTime.UtcNow - focusedAt).TotalMilliseconds < FocusKeepsMs) c.CapturePhotoNoAf();
+                else c.CapturePhoto();
+                focusedAt = DateTime.MinValue;
                 return;
             }
             catch (DeviceException e)
@@ -452,6 +461,7 @@ static class Program
                 {
                     lastFrame = d.ImageDataPosition == 0 ? d.ImageData : d.ImageData.Skip(d.ImageDataPosition).ToArray();
                     liveTried = DateTime.UtcNow;
+                    if (d.ImageWidth > 0 && d.ImageHeight > 0) { lvWidth = d.ImageWidth; lvHeight = d.ImageHeight; }
                 }
                 // it was switched off at the camera or by a shot: start it again
                 else if ((DateTime.UtcNow - liveTried).TotalSeconds > 3) liveOn = false;
@@ -459,6 +469,27 @@ static class Program
         }
         if (lastFrame == null) throw new Exception("no live view picture yet");
         return Convert.ToBase64String(lastFrame);
+    }
+
+    /// <summary>DEC-041: focus in live view, on the point given (parts 0..1 of the picture) or where the camera's area is</summary>
+    static object Focus(double? x, double? y)
+    {
+        var c = NeedCamera();
+        if (Shooting()) throw new Exception("a shot is on its way");
+        var r = new Dictionary<string, object>();
+        lock (liveLock)
+        {
+            if (!liveOn) throw new Exception("live view is off");
+            if (x.HasValue && y.HasValue && lvWidth > 0)
+            {
+                int px = (int)Math.Round(x.Value * lvWidth), py = (int)Math.Round(y.Value * lvHeight);
+                c.Focus(px, py);
+                r["point"] = new[] { px, py };
+            }
+            c.AutoFocus();
+        }
+        focusedAt = DateTime.UtcNow;
+        return r;
     }
 
     static void StopLive(ICameraDevice c)
@@ -504,6 +535,14 @@ static class Program
     {
         object v;
         return d.TryGetValue(key, out v) ? v as string : null;
+    }
+
+    static double? Fraction(Dictionary<string, object> d, string key)
+    {
+        object v;
+        if (!d.TryGetValue(key, out v) || v == null) return null;
+        double f = Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture);
+        return f >= 0 && f <= 1 ? f : (double?)null;
     }
 
     static int Number(Dictionary<string, object> d, string key, int otherwise)

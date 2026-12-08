@@ -116,6 +116,41 @@ describe('event mode', () => {
   })
 })
 
+describe('DEC-041: focus before the shot', () => {
+  it('the camera is told to focus about 2 s before the shot; a failed focus does not hold the shot up', async () => {
+    const ctx = setup({ mode: 'event' })
+    const at: number[] = []
+    let t0 = 0
+    ctx.camera.prepare = async () => {
+      at.push(Date.now() - t0)
+      throw new Error('no focus')
+    }
+    await ctx.m.start()
+    ctx.m.dispatch({ type: 'START_WITH_TEMPLATE', id: 't3' })
+    await tick()
+    t0 = Date.now()
+    ctx.m.dispatch({ type: 'START_CAPTURE' })
+    await tick(ctx.config.capture.countdownSec * 1000)
+    expect(at).toEqual([Math.max(0, ctx.config.capture.countdownSec * 1000 - 2000)])
+    expect(ctx.m.snapshot.state).toBe('Review')
+    expect(ctx.camera.captured).toHaveLength(1)
+  })
+
+  it('a round cancelled during the countdown does not focus', async () => {
+    const ctx = setup({ mode: 'event' })
+    let n = 0
+    ctx.camera.prepare = async () => void n++
+    await ctx.m.start()
+    ctx.m.dispatch({ type: 'START_WITH_TEMPLATE', id: 't3' })
+    await tick()
+    ctx.m.dispatch({ type: 'START_CAPTURE' })
+    await tick(100)
+    ctx.m.dispatch({ type: 'CANCEL_SESSION' })
+    await tick(10_000)
+    expect(n).toBe(0)
+  })
+})
+
 describe('DEC-036: event run from the notebook', () => {
   async function round(ctx: ReturnType<typeof setup>, id = 't3') {
     ctx.m.dispatch({ type: 'START_WITH_TEMPLATE', id })

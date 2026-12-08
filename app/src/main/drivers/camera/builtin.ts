@@ -57,6 +57,11 @@ export class BuiltinCamera implements CameraDriver {
     return Buffer.from(await this.o.program.request<string>('frame', {}, 3000), 'base64')
   }
 
+  /** DEC-041: focus in live view on this point (parts 0..1 of the picture), or where the camera's focus area is */
+  async focus(point?: { x: number; y: number }): Promise<void> {
+    await this.o.program.request('focus', point ?? {}, 6000)
+  }
+
   async settings(): Promise<Record<string, { value: string; values: string[] }>> {
     return (await this.o.program.look())?.exposure ?? {}
   }

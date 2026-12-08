@@ -22,6 +22,8 @@ export interface CameraDriver {
   capture(destPath: string): Promise<void>
   /** Last resort after a failed shot: reset whatever sits between us and the camera, then report (DEC-026). */
   recover?(): Promise<CameraStatus>
+  /** DEC-041: the shot comes in about 2 s — focus now (on the face) so the shutter does not focus on the background */
+  prepare?(): Promise<void>
   /** DEC-039: current exposure and the values the camera offers (DSLR drivers) */
   settings?(): Promise<Record<string, { value: string; values: string[] }>>
   /** DEC-039: set one exposure value on the camera; throws with the reason */
