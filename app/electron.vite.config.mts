@@ -4,7 +4,8 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   main: {
-    build: { rollupOptions: { input: resolve(import.meta.dirname, 'src/main/index.ts') } }
+    // DEC-046: the booth is loaded after the mode is chosen; keep its file next to index.js (it finds preload/renderer by ../)
+    build: { rollupOptions: { input: resolve(import.meta.dirname, 'src/main/index.ts'), output: { chunkFileNames: '[name]-[hash].js' } } }
   },
   preload: {
     build: { rollupOptions: { input: resolve(import.meta.dirname, 'src/preload/index.ts') } }

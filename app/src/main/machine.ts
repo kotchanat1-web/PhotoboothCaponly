@@ -34,6 +34,8 @@ export interface MachineDeps {
     print: (sessionId: string, fileName: string) => string
     preview: (templateId: string) => string
   }
+  /** DEC-046: event mode — the editing set for the event */
+  eventEdit?: () => PhotoEdit | undefined
   now?: () => number
   sleep?: (ms: number) => Promise<void>
 }
@@ -110,7 +112,16 @@ export class BoothMachine {
   }
 
   private get startEdit(): PhotoEdit {
-    return { look: '', smooth: this.d.config.edit.smooth, blemish: this.d.config.edit.blemish }
+    // DEC-046: an event edits all its photos the same way, as the operator set it for the event
+    const ev = this.d.config.mode === 'event' ? this.d.eventEdit?.() : undefined
+    return ev ? { ...ev } : { look: '', smooth: this.d.config.edit.smooth, blemish: this.d.config.edit.blemish }
+  }
+
+  /** DEC-046: the event's editing changed — rounds not started yet take it */
+  eventEditChanged(): void {
+    if (this.record) return
+    this.snap = { ...this.snap, edit: this.startEdit }
+    this.emit()
   }
 
   get snapshot(): Snapshot {
@@ -229,6 +240,7 @@ export class BoothMachine {
       if (!this.templateExists(ev.id) || !(s === 'Idle' || s === 'ShowQR' || s === 'DeviceError' || s === 'Error')) return true
       if (s !== 'Idle') this.endSession(s === 'ShowQR' ? 'completed' : 'cancelled', 'operator started the next round')
       this.pendingTemplate = ev.id
+      this.snap = { ...this.snap, edit: this.startEdit }
       this.enter('CheckDevices')
       return true
     }

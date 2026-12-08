@@ -140,6 +140,10 @@ export interface EventInfo {
   /** a second screen shows the live view to the guests */
   guestScreen: boolean
   rounds: { id: string; print: string; hidden: boolean; online: boolean }[]
+  /** DEC-046: how every photo of this event is edited */
+  edit?: PhotoEdit
+  /** DEC-046: there is a test shot to preview the editing on */
+  testShot?: boolean
 }
 
 /** DEC-039: what the operator can set on the DSLR from the event screen */

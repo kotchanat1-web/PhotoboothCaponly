@@ -221,10 +221,12 @@ function readJson(path: string): unknown {
 }
 
 /** Load default.json, then merge optional local.json (per-machine, not in git). */
-export function loadConfig(defaultPath: string, localPath: string): BoothConfig {
+/** `mode` (DEC-046): the mode picked when the program opened, over the one in local.json */
+export function loadConfig(defaultPath: string, localPath: string, mode?: BoothMode): BoothConfig {
   const base = readJson(defaultPath) as BoothConfig
   const local = existsSync(localPath) ? readJson(localPath) : undefined
   const cfg = deepMerge(base, local)
+  if (mode) cfg.mode = mode
   const errors = validateConfig(cfg)
   if (errors.length > 0) throw new Error(`Invalid config:\n- ${errors.join('\n- ')}`)
   return cfg

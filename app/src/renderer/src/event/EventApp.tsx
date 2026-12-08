@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { PhotoEdit } from '../../../shared/edit'
 import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettingsInfo, type EventInfo, type TestShot, type Snapshot, type TemplateInfo } from '../../../shared/types'
 import { grabFrame, LiveView, probeWebcam, setCameraConfig } from '../liveview'
 import { send, useRemaining } from '../screens/common'
@@ -134,10 +135,80 @@ function Operator({ s, info, reload }: { s: Snapshot; info: EventInfo; reload: (
         )}
         <div className="ev-main">
           <CameraBar s={s} />
+          <EditBar info={info} reload={reload} busy={!['Idle', 'ShowQR', 'DeviceError', 'Error'].includes(s.state)} />
           <Controls s={s} primary={primary} />
         </div>
         <Rounds info={info} reload={reload} />
       </div>
+    </div>
+  )
+}
+
+// DEC-046: how every photo of this event is edited — set once, used for every round of the event
+function EditBar({ info, reload, busy }: { info: EventInfo; reload: () => void; busy: boolean }) {
+  const saved: PhotoEdit = info.edit ?? { look: '', smooth: 0, blemish: false }
+  const [e, setE] = useState<PhotoEdit>(saved)
+  const [open, setOpen] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  // another event / a reload brings its own setting
+  const key = `${info.code}:${JSON.stringify(info.edit ?? null)}`
+  useEffect(() => setE(saved), [key])
+  const save = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const change = (next: PhotoEdit) => {
+    const clean = { ...next, ...(next.blemish ? {} : { moles: undefined }) }
+    setE(clean)
+    clearTimeout(save.current)
+    save.current = setTimeout(() => {
+      void window.booth.event.setEdit(clean).then((r) => {
+        setNote(r)
+        reload()
+      })
+    }, 400)
+  }
+  // the newest round of this event, or the newest test shot, shows what the setting does
+  const source = info.rounds[0]?.id ?? (info.testShot ? 'test' : null)
+  const url = (x: PhotoEdit) =>
+    source ? `booth://edit/${source}/photo?smooth=${x.smooth}&blemish=${x.blemish}&moles=${x.moles === true}&size=700` : null
+  const summary = [e.smooth > 0 ? `หน้าใส ${e.smooth}%` : null, e.blemish ? (e.moles ? 'ลบสิว+ไฝ' : 'ลบสิว') : null].filter(Boolean).join(' · ') || 'ไม่แต่ง'
+  return (
+    <div className="ev-edit">
+      <button className="ev-quiet" onClick={() => setOpen(!open)}>
+        แต่งรูปทุกรูปของงานนี้: <b>{summary}</b> {open ? '▲' : '▼'}
+      </button>
+      {open && (
+        <div className="ev-editbox">
+          <label>
+            <span>หน้าใส {e.smooth}%</span>
+            <input type="range" min={0} max={100} step={5} value={e.smooth} onChange={(x) => change({ ...e, smooth: Number(x.target.value) })} />
+          </label>
+          <label>
+            <input type="checkbox" checked={e.blemish} onChange={(x) => change({ ...e, blemish: x.target.checked })} />
+            <span>ลบสิว</span>
+          </label>
+          <label className={e.blemish ? '' : 'ev-off'}>
+            <input type="checkbox" disabled={!e.blemish} checked={e.blemish && e.moles === true} onChange={(x) => change({ ...e, moles: x.target.checked })} />
+            <span>ลบไฝด้วย</span>
+          </label>
+          <div className="ev-note">
+            ใช้กับทุกรอบของงานนี้ตั้งแต่รอบถัดไป{busy ? ' (รอบที่กำลังถ่ายใช้ค่าเดิม)' : ''} · รอบที่ถ่ายไปแล้วไม่เปลี่ยน
+          </div>
+          {note && <div className="ev-note">{note}</div>}
+          {source ? (
+            <div className="ev-editpreview">
+              <figure>
+                <img src={url({ look: '', smooth: 0, blemish: false })!} alt="" />
+                <figcaption>ไม่แต่ง</figcaption>
+              </figure>
+              <figure>
+                <img key={JSON.stringify(e)} src={url(e)!} alt="" />
+                <figcaption>{summary}</figcaption>
+              </figure>
+            </div>
+          ) : (
+            <div className="ev-note">ถ่ายทดสอบแสง 1 รูป (มีคนในรูป) เพื่อดูตัวอย่าง</div>
+          )}
+        </div>
+      )}
     </div>
   )
 }

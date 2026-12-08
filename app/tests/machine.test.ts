@@ -681,3 +681,36 @@ describe('DEC-045 coupon codes (kiosk)', () => {
     expect(ctx.m.snapshot.state).toBe('Idle')
   })
 })
+
+describe('DEC-046 every photo of an event edited the same way', () => {
+  const E = { look: '', smooth: 60, blemish: true, moles: true }
+  const withEventEdit = (ctx: ReturnType<typeof setup>, get: () => typeof E | undefined) => {
+    ;(ctx.m as unknown as { d: { eventEdit?: () => typeof E | undefined } }).d.eventEdit = get
+  }
+
+  it('a round takes the event setting; a change shows at once when no round runs', async () => {
+    const ctx = setup({ mode: 'event' })
+    let now: typeof E | undefined
+    withEventEdit(ctx, () => now)
+    await ctx.m.start()
+    expect(ctx.m.snapshot.edit.smooth).toBe(ctx.config.edit.smooth)
+    now = E
+    ctx.m.eventEditChanged()
+    expect(ctx.m.snapshot.edit).toEqual(E)
+    ctx.m.dispatch({ type: 'START_WITH_TEMPLATE', id: 't3' })
+    await tick()
+    expect(ctx.m.snapshot.edit).toEqual(E)
+    // changed during the round: this round keeps what it started with
+    now = { ...E, smooth: 10 }
+    ctx.m.eventEditChanged()
+    expect(ctx.m.snapshot.edit.smooth).toBe(60)
+  })
+
+  it('kiosk ignores it (the customer chooses)', async () => {
+    const ctx = setup({ mode: 'kiosk' })
+    withEventEdit(ctx, () => E)
+    await ctx.m.start()
+    ctx.m.eventEditChanged()
+    expect(ctx.m.snapshot.edit.smooth).toBe(ctx.config.edit.smooth)
+  })
+})

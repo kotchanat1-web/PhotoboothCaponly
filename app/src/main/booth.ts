@@ -1,0 +1,862 @@
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, screen, session, shell, systemPreferences } from 'electron'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
+import { basename, join, resolve, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { formatQueue, type EventSwitch, type ExposureKey, type PrintSize, type StudioCommand, type StudioState, type SwitchAction } from '../shared/studio'
+import { parseEdit } from '../shared/edit'
+import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettingsInfo, type LiveLook, type TestShot, type Snapshot, type UiEvent } from '../shared/types'
+import { loadConfig, type BoothConfig } from './config'
+import { modeFromEnv } from './modeChoice'
+import type { CameraDriver, CameraStatus } from './drivers/camera'
+import { BuiltinCamera } from './drivers/camera/builtin'
+import { CameraProgram } from './drivers/camera/cameraProgram'
+import { DigicamCamera } from './drivers/camera/digicam'
+import { DigicamProgram } from './drivers/camera/digicamProgram'
+import { FrameCamera } from './drivers/camera/frameCamera'
+import { MockPaymentProvider, type PaymentProvider } from './drivers/payment'
+import { ServerPaymentProvider, type WebSocketLike } from './drivers/payment/server'
+import { MockPrinter, type PrinterDriver } from './drivers/printer'
+import { WindowsPrinter } from './drivers/printer/windows'
+import { createSwitches } from './drivers/relay/switches'
+import { FileLogger } from './logger'
+import { composeLargePhotos } from './compose'
+import { PhotoEditor } from './edit/editor'
+import { BoothShare } from './boothShare'
+import { FaceFinder, findFaces } from './edit/faces'
+import { faceToFocus } from './liveBrightness'
+import { loadImage } from '@napi-rs/canvas'
+import { loadLooks } from './edit/looks'
+import { BoothMachine } from './machine'
+import { makeMotion } from './motion'
+import { Reporter, WatchedLogger } from './reporter'
+import { RendererRpc } from './rpc'
+import { FileSessionStore } from './session'
+import { BuiltinTether } from './studio/builtinTether'
+import { EventBook, sharedPairing } from './studio/events'
+import { RemoteServer } from './studio/remote'
+import { Share } from './studio/share'
+import { ALL_PHOTOS_LINES, renderSign } from './studio/sign'
+import { Studio } from './studio/studio'
+import { Tether } from './studio/tether'
+import { loadTemplates } from './templates'
+import { lightReport, meanBrightness, previewUrl } from './liveBrightness'
+import { LookStore, makeLook } from './liveLook'
+import { advise, type Settings, CLOSE_ENOUGH_STOPS, FACE_TARGET, fNumber, isoNumber, MEAN_TARGET, shutterSeconds, stopsNeeded } from './exposureAdvice'
+import { readExif, shutterText, type ShotExif } from './exif'
+
+// the booth program; index.ts asks for the mode first (DEC-046) and then loads this
+const configDir = app.isPackaged ? join(process.resourcesPath, 'config') : join(app.getAppPath(), 'config')
+// local.json holds per-machine overrides and (from M2) secrets — never committed (see .gitignore)
+const localConfigPath = app.isPackaged ? join(app.getPath('userData'), 'local.json') : join(configDir, 'local.json')
+const config = readConfig()
+
+/** A typing mistake in local.json must not end in Electron's raw error window (ISS-006). */
+function readConfig(): BoothConfig {
+  try {
+    return loadConfig(join(configDir, 'default.json'), localConfigPath, modeFromEnv())
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e)
+    new FileLogger(join(app.getPath('userData'), 'logs')).log('error', 'config.invalid', { error })
+    dialog.showErrorBox(
+      'Photobooth: ไฟล์ตั้งค่าไม่ถูกต้อง',
+      `แก้ไฟล์นี้แล้วเปิดโปรแกรมใหม่:\n${localConfigPath}\n\nที่อยู่โฟลเดอร์ให้ใช้ / เช่น D:/EventPhotos/wedding และตรวจเครื่องหมาย , กับ " ให้ครบ\n\nรายละเอียด:\n${error}`
+    )
+    process.exit(1)
+  }
+}
+
+const dataDir = app.getPath('userData')
+const sessionsDir = resolve(config.paths.sessionsDir || join(dataDir, 'sessions'))
+const fileLogger = new FileLogger(config.paths.logsDir || join(dataDir, 'logs'))
+fileLogger.prune(config.logRetentionDays)
+const logger = new WatchedLogger(fileLogger)
+
+// dev: the repo's Templates/ folder; installed: the copy inside the installer (resources/Templates, ISS-005).
+// paths.templatesDir in local.json replaces it, e.g. to add frames without a new installer
+const templatesDir = resolve(config.paths.templatesDir || join(app.getAppPath(), '..', 'Templates'))
+const loaded = loadTemplates(templatesDir)
+for (const e of loaded.errors) logger.log('error', 'template.invalid', e)
+logger.log('info', 'templates.loaded', { dir: templatesDir, count: loaded.templates.length, visible: loaded.templates.filter((t) => t.visible).length })
+const templatesById = new Map(loaded.templates.map((t) => [t.id, t]))
+
+const rpc = new RendererRpc(ipcMain)
+const SAFE_SEGMENT = /^[A-Za-z0-9_-]+$/
+const SAFE_FILE = /^[A-Za-z0-9_-]+\.jpg$/
+
+// DEC-016: DSLR via digiCamControl — live view frames are proxied through booth://liveview/
+const digicam =
+  config.camera.driver === 'digicam' && config.mode !== 'studio'
+    ? new DigicamCamera({
+        ...config.camera.digicam,
+        logger,
+        // DEC-026: nobody watches a booth, so it opens digiCamControl, switches its web server on and restarts it when it hangs
+        program:
+          process.platform === 'win32' && config.camera.digicam.exe
+            ? new DigicamProgram({ exe: config.camera.digicam.exe, settings: ['StartMinimized', 'UseWebserver', 'AllowWebserverActions'], restartWhenStuck: true, logger })
+            : undefined
+      })
+    : null
+
+// DEC-027: our own camera program, no digiCamControl needed (built by scripts/build-camera.mjs)
+const cameraExe = app.isPackaged ? join(process.resourcesPath, 'camera', 'PhotoboothCamera.exe') : join(app.getAppPath(), 'vendor', 'camera', 'PhotoboothCamera.exe')
+const cameraProgram = config.camera.driver === 'builtin' && config.mode !== 'studio' ? new CameraProgram({ exe: cameraExe, logger }) : null
+const builtin = cameraProgram ? new BuiltinCamera({ ...config.camera.digicam, program: cameraProgram }) : null
+
+// DEC-028: built by scripts/build-print.mjs
+const mockPrinter = new MockPrinter(join(dataDir, 'mock-printer'))
+const windowsPrinter =
+  config.printer.driver === 'mock' || process.platform !== 'win32'
+    ? null
+    : new WindowsPrinter({
+        exe: app.isPackaged ? join(process.resourcesPath, 'print', 'PhotoboothPrint.exe') : join(app.getAppPath(), 'vendor', 'print', 'PhotoboothPrint.exe'),
+        file: join(dataDir, 'printer.json'),
+        logger,
+        // a booth that takes real money must not "print" into files because nobody chose a printer (BR-01)
+        fallback: config.printer.driver === 'auto' && !(config.mode === 'kiosk' && config.payment.provider === 'server') ? mockPrinter : undefined,
+        toFileDir: process.env['PHOTOBOOTH_PRINT_TO'] || undefined
+      })
+const printer: PrinterDriver = windowsPrinter ?? mockPrinter
+
+// DEC-030: built by scripts/build-face.mjs
+const looksDir = resolve(config.edit.looksDir || join(dataDir, 'filters'))
+const { looks, errors: lookErrors } = loadLooks(looksDir)
+for (const e of lookErrors) logger.log('error', 'look.invalid', e)
+const faceExe = app.isPackaged ? join(process.resourcesPath, 'face', 'PhotoboothFace.exe') : join(app.getAppPath(), 'vendor', 'face', 'PhotoboothFace.exe')
+const editor = new PhotoEditor(looks, new FaceFinder(faceExe, logger))
+
+const switches = createSwitches(config.relay, logger)
+
+function createPayment(): PaymentProvider {
+  if (config.payment.provider !== 'server') return new MockPaymentProvider({ autoPaySec: config.payment.mock.autoPaySec })
+  return new ServerPaymentProvider({
+    ...config.payment.server,
+    log: (level, event, data) => logger.log(level, event, data),
+    // Node's WebSocket (undici) accepts headers as a non-standard option — the booth key goes in Authorization
+    webSocket: (url, headers) =>
+      new (WebSocket as unknown as new (u: string, o: { headers: Record<string, string> }) => WebSocketLike)(url, { headers })
+  })
+}
+
+/** DEC-035/037: moving pictures are for the kiosk only; an event gives photos only */
+const motionOn = config.motion.enabled && config.mode === 'kiosk'
+
+/** DEC-034/036: the booth's gallery pages; in event mode every round goes on the event's one page */
+const boothShare = new BoothShare({
+  // a PC that already has the guest page for events uses it for the booth too
+  ...(config.share.baseUrl ? config.share : config.studio.share),
+  sessionsDir,
+  edited: (path, e, max) => editor.photo(path, e, max),
+  motion: motionOn ? motionOf : undefined,
+  eventFile: config.mode === 'event' ? join(dataDir, 'event-page.json') : undefined,
+  logger
+})
+
+// DEC-044: the live view on screen looks like the last photo (curves from the live view frame before it → the photo)
+let onLook: (look: LiveLook | null, simulate: boolean) => void = () => undefined
+const lookStore = new LookStore(join(dataDir, 'liveview-look.json'), (l, on) => onLook(l, on))
+/** the live view frame just before a shot (null = none to be had: the look stays as it was) */
+async function frameBefore(): Promise<Buffer | null> {
+  return liveFrame().catch(() => null)
+}
+function learnLook(before: Buffer | null, photo: string): void {
+  if (!before) return
+  void makeLook(before, photo)
+    .then((l) => {
+      if (l) lookStore.set(l)
+      logger.log('info', 'liveview.look', { liveMean: l?.liveMean ?? null })
+    })
+    .catch((e) => logger.log('warn', 'liveview.look_failed', { error: String(e) }))
+}
+/** the last value of each setting the camera said (right after a shot a Nikon may leave the shutter out for a moment) */
+let knownSettings: Record<string, string> = {}
+/** read the settings and tell the live view brightening about them */
+async function cameraSettings(cam: CameraDriver): Promise<Awaited<ReturnType<NonNullable<CameraDriver['settings']>>> | null> {
+  if (!cam.settings) return null
+  const r = await cam.settings()
+  knownSettings = { ...knownSettings, ...Object.fromEntries(Object.entries(r.values).map(([k, v]) => [k, v.value])) }
+  return r
+}
+async function liveFrame(): Promise<Buffer> {
+  if (builtin) return builtin.frame()
+  const r = await net.fetch(`${digicam!.liveViewUrl}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(1500) })
+  if (!r.ok) throw new Error(`live view ${r.status}`)
+  return Buffer.from(await r.arrayBuffer())
+}
+function matchingLiveView(cam: CameraDriver): CameraDriver {
+  return {
+    id: cam.id,
+    liveViewSource: cam.liveViewSource,
+    detect: () => cam.detect(),
+    // DEC-041: focus on the biggest face in the live view (none found → where the camera's focus area is)
+    prepare: builtin
+      ? async () => {
+          const t0 = Date.now()
+          const faces = await liveFrame()
+            .then(async (f) => findFaces(faceExe, await loadImage(f)))
+            .catch(() => [])
+          const point = faceToFocus(faces)
+          await builtin.focus(point ?? undefined)
+          logger.log('info', 'camera.focus', { faces: faces.length, point, ms: Date.now() - t0 })
+        }
+      : undefined,
+    recover: cam.recover && (() => cam.recover!()),
+    capture: async (dest: string) => {
+      const set = { ...knownSettings }
+      const before = await frameBefore()
+      await cam.capture(dest)
+      // after the shot, so the round does not wait for it: the look of the photo, what the camera really used (EXIF)
+      learnLook(before, dest)
+      void Promise.all([meanBrightness(dest), cameraSettings(cam).catch(() => null)])
+        .then(([photo]) => {
+          const exif = readExif(dest)
+          noteShot(exif, set)
+          const off = mismatches(exif, set)
+          logger.log(off.length ? 'warn' : 'info', 'camera.shot', { exif, set, photo: Math.round(photo), off })
+        })
+        .catch((e) => logger.log('warn', 'camera.shot_check_failed', { error: String(e) }))
+    }
+  }
+}
+
+/**
+ * DEC-043: seen on a D7100: an ISO set from here is reported back as set but the photo is still shot at the ISO of
+ * the camera body. Once a photo says so, the advice leaves ISO alone (it cannot help) until a photo matches again.
+ */
+// kept across restarts: the live view target is worked out from the last photo against the settings now
+const isoFile = join(dataDir, 'camera-iso.json')
+let { isoIgnored, realIso } = ((): { isoIgnored: boolean; realIso: number | null } => {
+  try {
+    const j = JSON.parse(readFileSync(isoFile, 'utf8')) as { isoIgnored?: unknown; realIso?: unknown }
+    return { isoIgnored: j.isoIgnored === true, realIso: Number(j.realIso) > 0 ? Number(j.realIso) : null }
+  } catch {
+    return { isoIgnored: false, realIso: null }
+  }
+})()
+
+/** what a photo says about the settings the camera takes from us */
+function noteShot(exif: ShotExif, set: Record<string, string>): void {
+  const iso = isoNumber(set['iso'] ?? '')
+  if (!exif.iso || !iso) return
+  isoIgnored = Math.abs(Math.log2(exif.iso / iso)) > 0.2
+  realIso = exif.iso
+  try {
+    writeFileSync(isoFile, JSON.stringify({ isoIgnored, realIso }))
+  } catch {
+    // the next photo says it again
+  }
+}
+
+/** DEC-046: the newest test shot of the light (event mode), or null */
+function latestTestShot(): string | null {
+  const dir = join(dataDir, 'test-shots')
+  try {
+    const f = readdirSync(dir).filter((n) => /^test-\d+\.jpg$/.test(n)).sort().pop()
+    return f ? join(dir, f) : null
+  } catch {
+    return null
+  }
+}
+
+/** right after a shot the camera may not report a value for a moment: use the last one known (it cannot be set then) */
+function withKnown(values: Record<string, { value: string; values: string[]; enabled?: boolean }>): Settings {
+  const out: Settings = {}
+  for (const k of ['shutterspeed', 'aperture', 'iso'] as const) {
+    const v = values[k]
+    if (k === 'iso' && isoIgnored && v?.value) out[k] = { ...v, enabled: false }
+    else if (v?.value) out[k] = v
+    else if (knownSettings[k]) out[k] = { value: knownSettings[k]!, values: [knownSettings[k]!], enabled: false }
+  }
+  return out
+}
+
+/** DEC-043: settings the photo was not shot with (EXIF vs what was set), in words for the operator */
+function mismatches(exif: ShotExif, set: Record<string, string>): string[] {
+  const out: string[] = []
+  const off = (a: number, b: number, stopsPer = 1) => Math.abs(stopsPer * Math.log2(a / b)) > 0.2
+  const t = shutterSeconds(set['shutterspeed'] ?? '')
+  if (exif.exposureTime && t && off(exif.exposureTime, t)) out.push(`Shutter ตั้ง ${set['shutterspeed']} แต่ถ่ายจริง ${shutterText(exif.exposureTime)}`)
+  const f = fNumber(set['aperture'] ?? '')
+  if (exif.fNumber && f && off(exif.fNumber, f, 2)) out.push(`F ตั้ง ${set['aperture']} แต่ถ่ายจริง ${exif.fNumber}`)
+  const iso = isoNumber(set['iso'] ?? '')
+  if (exif.iso && iso && off(exif.iso, iso)) out.push(`ISO ตั้ง ${set['iso']} แต่ถ่ายจริง ${exif.iso}`)
+  return out
+}
+
+/** the DSLR as the booth uses it (focus on faces, live view brightening); null = webcam / mock */
+const dslrCamera = builtin ?? digicam ? matchingLiveView((builtin ?? digicam)!) : null
+
+function createMachine(payment: PaymentProvider): BoothMachine {
+  const camera: CameraDriver =
+    dslrCamera ??
+    new FrameCamera(
+      config.camera.driver as 'mock' | 'webcam',
+      // 10 s: a lost webcam stream is reopened before grabbing (ISS-007)
+      async () => Buffer.from(await rpc.call<ArrayBuffer>('camera:grab', 10_000)),
+      () => rpc.call<CameraStatus>('camera:probe', 15_000) // first open of a webcam (e.g. EOS Webcam Utility) can be slow
+    )
+  return new BoothMachine({
+    config,
+    camera,
+    printer,
+    payment,
+    relay: switches,
+    store: new FileSessionStore(sessionsDir),
+    logger,
+    templates: loaded.templates,
+    looks: editor.looks.filter((l) => config.edit.looks.includes(l.id)),
+    compose: (t, photos, out, edit) => composeLargePhotos(t, photos, out, editor.forPrint(edit)),
+    share: boothShare,
+    eventEdit: () => boothShare.event?.edit,
+    urls: {
+      capture: (sessionId, file) => `booth://capture/${sessionId}/${file}`,
+      print: (sessionId, file) => `booth://print/${sessionId}/${file}`,
+      preview: (id) => `booth://template/${encodeURIComponent(id)}/preview.png`
+    }
+  })
+}
+
+/** DEC-035: ffmpeg set in config, else the one shipped with the program, else the one on PATH */
+function ffmpegExe(): string {
+  if (config.motion.ffmpegExe) return config.motion.ffmpegExe
+  const shipped = app.isPackaged ? join(process.resourcesPath, 'ffmpeg', 'ffmpeg.exe') : join(app.getAppPath(), 'vendor', 'ffmpeg', 'ffmpeg.exe')
+  return existsSync(shipped) ? shipped : 'ffmpeg'
+}
+
+/** DEC-035: the countdown clips (clips/NN.webm, written by booth:clip) → frame video + short loop */
+async function motionOf(dir: string, s: { template: string; photos: string[]; edit: { look: string } }) {
+  const t = loaded.templates.find((x) => x.id === s.template)
+  if (!t) return []
+  return makeMotion({
+    ffmpeg: ffmpegExe(),
+    template: t,
+    clips: t.photos.map((_, i) => join(dir, 'clips', `${String(i + 1).padStart(2, '0')}.webm`)),
+    stills: t.photos.map((_, i) => join(dir, 'captures', s.photos[i] ?? '')),
+    look: editor.look(s.edit.look),
+    dir,
+    base: basename(dir)
+  })
+}
+
+/** DEC-036: full screen on the first screen that is not the notebook's own; null when there is none */
+function openGuestWindow(): BrowserWindow | null {
+  const primary = screen.getPrimaryDisplay()
+  const other = screen.getAllDisplays().find((d) => d.id !== primary.id)
+  if (!other) return null
+  const w = new BrowserWindow({
+    x: other.bounds.x,
+    y: other.bounds.y,
+    width: other.bounds.width,
+    height: other.bounds.height,
+    fullscreen: true,
+    frame: false,
+    backgroundColor: '#000000',
+    autoHideMenuBar: true,
+    webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: false }
+  })
+  w.webContents.on('context-menu', (e) => e.preventDefault())
+  w.webContents.on('render-process-gone', (_e, d) => logger.log('error', 'window.crashed', { window: 'guest', reason: d.reason }))
+  logger.log('info', 'event.guest_screen', { width: other.bounds.width, height: other.bounds.height })
+  return w
+}
+
+/** DEC-031: the event that was made or opened last; from here on it is what config.studio says. */
+function openEventBook(): EventBook {
+  const c = config.studio
+  const book = new EventBook({
+    root: join(dataDir, 'events'),
+    configured: { id: c.eventId, name: c.eventName, inputDir: c.inputDir },
+    photosDir: join(app.getPath('pictures'), 'Photobooth'),
+    keepFolder: c.camera === 'digicam' && (c.digicamExe === '' || process.platform !== 'win32'),
+    logger
+  })
+  Object.assign(c, { eventId: book.current.id, eventName: book.current.name, inputDir: book.current.inputDir })
+  return book
+}
+
+function createStudio(book: EventBook): Studio {
+  return new Studio({
+    config: config.studio,
+    eventDir: join(dataDir, 'events', config.studio.eventId),
+    templates: loaded.templates,
+    printer,
+    logger,
+    editor,
+    start: book.current.start,
+    editDefaults: { looks: config.edit.looks, smooth: config.edit.smooth, blemish: config.edit.blemish },
+    previewUrl: (id) => `booth://template/${encodeURIComponent(id)}/preview.png`
+  })
+}
+
+async function main(): Promise<void> {
+  // two copies of the program would both write this event's state and print the same queue
+  if (!app.requestSingleInstanceLock()) {
+    logger.log('warn', 'app.already_running')
+    app.quit()
+    return
+  }
+  await app.whenReady()
+  logger.log('info', 'app.start', { version: app.getVersion(), mode: config.mode, camera: config.mode === 'studio' ? config.studio.camera : config.camera.driver })
+
+  // booth://capture/<sessionId>/<NN.jpg>        → <sessions>/<sessionId>/captures/NN.jpg
+  // booth://print/<sessionId>/<file.jpg>         → <sessions>/<sessionId>/<file.jpg>
+  // booth://template/<templateId>/preview.png    → preview of a LOADED template (looked up, never a raw path)
+  // booth://edit/<sessionId>/<templateId or "photo">?look=&smooth=&blemish=&moles= → preview of the captured photos, edited (DEC-030)
+  // booth://studio/thumb|photo|job|jobthumb/<id>.jpg → studio mode files, looked up by id (DEC-020)
+  // booth://liveview/frame.jpg                   → current live view frame of the DSLR (drivers digicam and builtin)
+  // DEC-043: the screen reads the live view pixels to tone-map them, so it may read them across origins
+  const LIVE_HEADERS = { 'content-type': 'image/jpeg', 'cache-control': 'no-store', 'access-control-allow-origin': '*' }
+  const book = config.mode === 'studio' ? openEventBook() : null
+  const studio = book && createStudio(book)
+  protocol.handle('booth', (req) => {
+    const u = new URL(req.url)
+    const notFound = () => new Response('not found', { status: 404 })
+    const parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent)
+    if (u.host === 'liveview') {
+      if (parts[0] !== 'frame.jpg') return notFound()
+      if (builtin) {
+        return builtin.frame().then(
+          (f) => new Response(new Uint8Array(f), { headers: LIVE_HEADERS }),
+          () => notFound()
+        )
+      }
+      if (!digicam) return notFound()
+      // CHG-033: the URL never changes and digiCamControl sends no cache header, so Chromium kept handing back
+      // an old frame (live view not real time) — ask for a fresh one every time
+      return net
+        .fetch(`${digicam.liveViewUrl}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(3000) })
+        .then((r) => new Response(r.body, { status: r.status, headers: LIVE_HEADERS }))
+        .catch(() => notFound())
+    }
+    if (u.host === 'studio') {
+      const p = studio?.filePath(parts[0] ?? '', (parts[1] ?? '').replace(/\.jpg$/, ''))
+      return p ? net.fetch(pathToFileURL(p).toString()) : notFound()
+    }
+    if (u.host === 'template') {
+      const t = templatesById.get(parts[0] ?? '')
+      return t?.previewPath && parts[1] === 'preview.png' ? net.fetch(pathToFileURL(t.previewPath).toString()) : notFound()
+    }
+    if (u.host === 'edit') {
+      const [id, what] = parts
+      // DEC-046: "test" = the latest test shot, larger, to judge the skin editing of an event before its first round
+      if (id === 'test' && what === 'photo') {
+        const file = latestTestShot()
+        const e = parseEdit({ smooth: Number(u.searchParams.get('smooth')), blemish: u.searchParams.get('blemish') === 'true', moles: u.searchParams.get('moles') === 'true' }, editor.looks)
+        if (!file || !e) return notFound()
+        return editor.previewPhoto(file, e, Math.min(1400, Math.max(220, Number(u.searchParams.get('size')) || 900))).then(
+          (b) => new Response(new Uint8Array(b), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'no-store' } }),
+          () => notFound()
+        )
+      }
+      const edit = parseEdit({ look: u.searchParams.get('look') ?? '', smooth: Number(u.searchParams.get('smooth')), blemish: u.searchParams.get('blemish') === 'true', moles: u.searchParams.get('moles') === 'true' }, editor.looks)
+      const t = templatesById.get(what ?? '')
+      if (!id || !SAFE_SEGMENT.test(id) || !edit || (!t && what !== 'photo')) return notFound()
+      const shot = (n: number) => join(sessionsDir, id, 'captures', `${String(n).padStart(2, '0')}.jpg`)
+      const size = Math.min(1400, Math.max(220, Number(u.searchParams.get('size')) || 220))
+      const made = t ? editor.previewFrame(t, t.photos.map((_, i) => shot(i + 1)), edit, 1100) : editor.previewPhoto(shot(1), edit, size)
+      return made.then(
+        (b) => new Response(new Uint8Array(b), { headers: { 'content-type': 'image/jpeg' } }),
+        (e: unknown) => {
+          logger.log('error', 'edit.preview_failed', { error: String(e) })
+          return notFound()
+        }
+      )
+    }
+    const [sessionId, file] = parts
+    if (!sessionId || !file || !SAFE_SEGMENT.test(sessionId) || !SAFE_FILE.test(file)) return notFound()
+    let p: string
+    if (u.host === 'capture') p = resolve(sessionsDir, sessionId, 'captures', file)
+    else if (u.host === 'print') p = resolve(sessionsDir, sessionId, file)
+    else return notFound()
+    if (!p.startsWith(sessionsDir + sep)) return notFound()
+    return net.fetch(pathToFileURL(p).toString())
+  })
+
+  if (config.camera.driver === 'webcam' && process.platform === 'darwin') {
+    await systemPreferences.askForMediaAccess('camera')
+  }
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'media'))
+
+  const win = new BrowserWindow({
+    width: config.window.width,
+    height: config.window.height,
+    fullscreen: config.window.fullscreen,
+    kiosk: config.window.kiosk, // UI-1
+    backgroundColor: '#111111',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  })
+  win.webContents.on('context-menu', (e) => e.preventDefault()) // UI-1: no right-click
+  // tells a closed window, a crashed page and a frozen page apart afterwards (ISS-008)
+  win.on('close', () => logger.log('info', 'window.closed'))
+  win.webContents.on('render-process-gone', (_e, d) => logger.log('error', 'window.crashed', { reason: d.reason, exitCode: d.exitCode }))
+  win.on('unresponsive', () => logger.log('error', 'window.frozen'))
+  rpc.attach(win.webContents)
+
+  ipcMain.handle('app:mode', () => config.mode)
+  const loadInto = async (w: BrowserWindow, hash = '') => {
+    if (process.env['ELECTRON_RENDERER_URL']) await w.loadURL(process.env['ELECTRON_RENDERER_URL'] + (hash ? `#${hash}` : ''))
+    else await w.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash } : undefined)
+  }
+  const load = () => loadInto(win)
+
+  if (studio && book) {
+    studio.subscribe((s: StudioState) => {
+      if (!win.isDestroyed()) win.webContents.send('studio:state', s)
+    })
+    ipcMain.handle('studio:get-state', () => studio.state)
+    ipcMain.handle('studio:command', (_e, cmd: StudioCommand) => studio.command(cmd))
+    const remote = new RemoteServer({
+      port: config.studio.port,
+      secretFile: sharedPairing(join(dataDir, 'events'), join(dataDir, 'events', config.studio.eventId)),
+      webDir: join(__dirname, '../renderer'),
+      devUrl: process.env['ELECTRON_RENDERER_URL'],
+      studio,
+      templatePreview: (id) => templatesById.get(id)?.previewPath ?? null,
+      logger
+    })
+    const eventDir = join(dataDir, 'events', config.studio.eventId)
+    const share = new Share({
+      ...config.studio.share,
+      get eventName() {
+        return config.studio.eventName
+      },
+      stateFile: join(eventDir, 'share.json'),
+      studio,
+      edited: (path, e, max) => editor.photo(path, e, max),
+      logger
+    })
+    const ownCamera = config.studio.camera === 'builtin'
+    if (process.platform === 'win32' && (ownCamera || config.studio.digicamExe !== '')) {
+      // the camera part is told to save here, so a new event needs no hand-made folder.
+      // With another camera program a missing folder stays an alert: it may be a typing mistake.
+      try {
+        mkdirSync(config.studio.inputDir, { recursive: true })
+      } catch (e) {
+        logger.log('error', 'studio.folder_create_failed', { dir: config.studio.inputDir, error: String(e) })
+      }
+    }
+    const tether = ownCamera
+      ? new BuiltinTether({ exe: cameraExe, folder: resolve(config.studio.inputDir), logger })
+      : new Tether({ exe: process.platform === 'win32' ? config.studio.digicamExe : '', folder: config.studio.inputDir, logger })
+    ipcMain.handle('studio:camera', () => tether.info)
+    ipcMain.handle('studio:camera-set', (_e, key: ExposureKey, value: string) => tether.setExposure(key, value))
+    ipcMain.handle('studio:camera-shoot', () => tether.shoot())
+    ipcMain.handle('studio:printer', () => windowsPrinter?.info() ?? { name: null, printers: [], error: 'ตั้งไว้ให้พิมพ์ลงไฟล์ (printer.driver)', forms: { '4x6': null, '2x6': null } })
+    ipcMain.handle('studio:printer-choose', async (_e, name: string | null) => {
+      windowsPrinter?.choose(name)
+      await studio.printerChanged()
+      return windowsPrinter?.info()
+    })
+    const answer = (p: Promise<void> | undefined) => p?.then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e))) ?? null
+    ipcMain.handle('studio:printer-setup', (_e, size: PrintSize) => answer(windowsPrinter?.setup(size, win.getNativeWindowHandle().readBigUInt64LE().toString())))
+    ipcMain.handle('studio:printer-test', (_e, size: PrintSize) => answer(windowsPrinter?.test(size)))
+    ipcMain.handle('studio:switches', () => switches.info)
+    ipcMain.handle('studio:switch-set', (_e, channel: number, action: SwitchAction) => switches.command(channel, action))
+    ipcMain.handle('studio:share', () => share.info)
+    ipcMain.handle('studio:set-hidden', (_e, queue: number, hidden: boolean) => share.setHidden(queue, hidden))
+    ipcMain.handle('studio:save-sign', async () => {
+      if (!share.link) return
+      const file = join(eventDir, 'qr-sign-4x6.jpg')
+      await writeFile(file, await renderSign(config.studio.eventName, share.link))
+      shell.showItemInFolder(file)
+    })
+    ipcMain.handle('studio:events', () => book.list())
+    ipcMain.handle('studio:event-folder', () => shell.openPath(resolve(config.studio.inputDir)).then(() => undefined))
+    ipcMain.handle('studio:event-rename', (_e, name: string) => {
+      try {
+        config.studio.eventName = book.rename(name)
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e)
+      }
+      studio.renamed()
+      share.wake()
+      return null
+    })
+    /** Everything of an event (queues, guest link, camera folder) belongs together, so the program starts again with the other one. */
+    const leaveEvent = (sure: boolean, choose: () => void): EventSwitch => {
+      const { jobs } = studio.state
+      const busy = jobs.find((j) => j.status === 'printing' || j.status === 'composing')
+      if (busy) return { ok: false, error: `กำลังพิมพ์คิว ${formatQueue(busy.queue)} รอให้เสร็จก่อน` }
+      const waiting = jobs.filter((j) => j.status === 'waiting').length
+      const online = share.info.pending
+      if (!sure && (waiting || online)) {
+        const what = [waiting && `รูปที่สั่งพิมพ์แล้วแต่ยังไม่ได้พิมพ์ ${waiting} รายการ`, online && `รูปที่ยังไม่ขึ้นเว็บ ${online} คิว`].filter(Boolean).join(' และ ')
+        return { ok: false, ask: `งานนี้ยังมี ${what} จะทำต่อเมื่อเปิดงานนี้อีกครั้ง` }
+      }
+      try {
+        choose()
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : String(e) }
+      }
+      // electron-vite's page server ends with the program, so in development it is opened by hand
+      if (app.isPackaged) app.relaunch()
+      setTimeout(() => app.quit(), 300) // the answer reaches the page first
+      return { ok: true }
+    }
+    ipcMain.handle('studio:event-create', (_e, name: string, sameSettings: boolean, sure: boolean) =>
+      leaveEvent(sure, () => void book.create(name, sameSettings ? { frames: studio.state.frames, edit: studio.state.edit } : undefined))
+    )
+    ipcMain.handle('studio:event-open', (_e, id: string, sure: boolean) => leaveEvent(sure, () => book.open(id)))
+    ipcMain.handle('studio:remote', () => remote.info)
+    ipcMain.handle('studio:reset-pairing', () => remote.resetPairing())
+    app.on('before-quit', () => {
+      studio.stop()
+      remote.stop()
+      share.stop()
+      tether.stop()
+    })
+    await remote.start()
+    await load()
+    studio.start()
+    share.wake()
+    tether.start()
+    return
+  }
+
+  const payment = createPayment()
+  const machine = createMachine(payment)
+  if (builtin ?? digicam) {
+    machine.setLiveViewLook(lookStore.shown, lookStore.simulate)
+    onLook = (l, on) => machine.setLiveViewLook(l, on)
+  }
+  // DEC-036: an event shows the live view to the guests on a second screen (HDMI); the notebook only controls.
+  // The camera then lives in the guest window (webcam frames, clips). No second screen = the notebook shows it.
+  const guest = config.mode === 'event' ? openGuestWindow() : null
+  if (guest) rpc.attach(guest.webContents)
+  const push = (s: Snapshot) => {
+    for (const w of [win, guest]) if (w && !w.isDestroyed()) w.webContents.send('booth:snapshot', s)
+  }
+  if (config.mode === 'event') {
+    ipcMain.handle('event:info', () => ({ ...boothShare.event, guestScreen: guest !== null, rounds: boothShare.recentRounds(), testShot: latestTestShot() !== null }))
+    // DEC-046: the editing of every photo of this event
+    ipcMain.handle('event:set-edit', (_e, x: unknown) => {
+      const edit = parseEdit(x, editor.looks)
+      if (!edit) return 'ค่าแต่งรูปไม่ถูกต้อง'
+      boothShare.setEventEdit(edit)
+      machine.eventEditChanged()
+      return null
+    })
+    ipcMain.handle('event:rename', (_e, name: string) => boothShare.renameEvent(String(name)))
+    ipcMain.handle('event:new', (_e, name: string) => boothShare.newEvent(String(name)))
+    ipcMain.handle('event:hide', (_e, id: string, hidden: boolean) => boothShare.setHidden(String(id), hidden === true))
+    // DEC-039: Shutter / F / ISO / WB of the DSLR from the notebook; null = no DSLR (webcam or mock)
+    const dslr = builtin ?? digicam
+    ipcMain.handle('event:camera', async (): Promise<CameraSettingsInfo | null> => {
+      if (!dslr?.settings) return null
+      try {
+        const r = (await cameraSettings(dslr))!
+        return { settings: r.values, mode: r.mode }
+      } catch (e) {
+        return { settings: {}, error: e instanceof Error ? e.message : String(e) }
+      }
+    })
+    // DEC-042/043: a real photo to set the lights by — not part of a round, not printed, not online
+    let testing = false
+    const testShot = async (): Promise<TestShot | string> => {
+      const dir = join(dataDir, 'test-shots')
+      mkdirSync(dir, { recursive: true })
+      for (const old of readdirSync(dir).sort().slice(0, -4)) rmSync(join(dir, old), { force: true })
+      const file = join(dir, `test-${Date.now()}.jpg`)
+      // read before the shot: right after it the camera may report a stale value, or none, for a moment
+      const s = await cameraSettings(dslr!).catch(() => null)
+      const set = { ...knownSettings }
+      await dslrCamera!.prepare?.().catch(() => undefined)
+      await dslrCamera!.capture(file)
+      const exif = readExif(file)
+      const faces = await loadImage(file)
+        .then((img) => findFaces(faceExe, img))
+        .catch(() => [])
+      const r = await lightReport(file, faces)
+      noteShot(exif, set)
+      const need = stopsNeeded(r.faceMean ?? r.mean, r.faceMean !== undefined ? FACE_TARGET : MEAN_TARGET)
+      const advice =
+        s && Math.abs(need) > CLOSE_ENOUGH_STOPS
+          ? advise(withKnown(s.values), need, { t: exif.exposureTime, f: exif.fNumber, iso: exif.iso })
+          : null
+      const shot = { shutter: exif.exposureTime ? shutterText(exif.exposureTime) : undefined, f: exif.fNumber, iso: exif.iso }
+      const mismatch = mismatches(exif, set)
+      logger.log('info', 'camera.test_shot', { ...r, need, advice, shot, set, mismatch })
+      if (isoIgnored) mismatch.push('กล้องไม่รับ ISO จากโปรแกรม — ตั้ง ISO ที่ตัวกล้องแทน (ค่าแนะนำจะไม่เปลี่ยน ISO)')
+      return { url: await previewUrl(file), ...r, settings: set, shot, mismatch, need, advice }
+    }
+    // right after a shot the camera reports no values for a moment (seen on a D7100): try again a little later
+    const setAfterShot = async (k: string, v: string): Promise<void> => {
+      for (let i = 1; ; i++) {
+        try {
+          await dslr!.setSetting!(k, v)
+          logger.log('info', 'camera.exposure_set', { key: k, value: v, by: 'auto' })
+          return
+        } catch (e) {
+          if (i >= 4) throw e
+          await new Promise((r) => setTimeout(r, 1000))
+          await cameraSettings(dslr!).catch(() => null)
+        }
+      }
+    }
+    const guarded = async (job: () => Promise<TestShot | string>): Promise<TestShot | string> => {
+      if (!dslrCamera || !dslr) return 'ไม่มีกล้อง DSLR'
+      if (testing) return 'กำลังถ่ายทดสอบอยู่'
+      if (!['Idle', 'ShowQR', 'DeviceError', 'Error'].includes(machine.snapshot.state)) return 'ถ่ายทดสอบได้เมื่อไม่มีรอบที่กำลังถ่าย'
+      testing = true
+      try {
+        return await job()
+      } catch (e) {
+        return `ถ่ายทดสอบไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}`
+      } finally {
+        testing = false
+      }
+    }
+    ipcMain.handle('event:test-shot', () => guarded(testShot))
+    // DEC-044: the operator's switch "ภาพจำลองแสง"
+    ipcMain.handle('event:simulate', (_e, on: unknown) => {
+      lookStore.setSimulate(on === true)
+      logger.log('info', 'liveview.simulate', { on: lookStore.simulate })
+      return lookStore.simulate
+    })
+    // DEC-043: set what a test shot suggested, then shoot again to check it
+    ipcMain.handle('event:apply-advice', (_e, change: unknown) =>
+      guarded(async () => {
+        if (!change || typeof change !== 'object') return 'ไม่มีค่าแนะนำ'
+        for (const [k, v] of Object.entries(change as Record<string, unknown>)) {
+          if (!CAMERA_SETTINGS.includes(k as CameraSettingKey) || typeof v !== 'string') return 'ตั้งค่านี้ไม่ได้'
+          await setAfterShot(k, v)
+        }
+        await new Promise((r) => setTimeout(r, 1200))
+        return testShot()
+      })
+    )
+    // DEC-043: test shot → set the advice → test shot …, until the face (or the picture) is right; at most 4 photos
+    ipcMain.handle('event:auto-exposure', () =>
+      guarded(async () => {
+        let last: TestShot | string = 'ไม่ได้ถ่าย'
+        for (let i = 1; i <= 4; i++) {
+          last = await testShot()
+          if (typeof last === 'string') return last
+          last.tries = i
+          if (i === 4) return last
+          if (Math.abs(last.need) <= CLOSE_ENOUGH_STOPS || !last.advice || !Object.keys(last.advice.change).length) return last
+          for (const [k, v] of Object.entries(last.advice.change)) await setAfterShot(k, v)
+          await new Promise((r) => setTimeout(r, 1200))
+          await cameraSettings(dslr!).catch(() => null)
+        }
+        return last
+      })
+    )
+    // diagnostics: mean brightness 0–255 of the live view as the camera sends it (before any brightening)
+    ipcMain.handle('event:live-mean', async () => (dslr ? meanBrightness(await liveFrame()).catch(() => null) : null))
+    ipcMain.handle('event:camera-set', async (_e, key: unknown, value: unknown): Promise<string | null> => {
+      if (!dslr?.setSetting || !CAMERA_SETTINGS.includes(key as CameraSettingKey) || typeof value !== 'string') return 'ตั้งค่านี้ไม่ได้'
+      if (machine.snapshot.state === 'Countdown' || machine.snapshot.state === 'Shooting') return 'รอถ่ายรูปนี้เสร็จก่อน'
+      try {
+        await dslr.setSetting(key as string, value)
+        logger.log('info', 'camera.exposure_set', { key, value })
+        // the camera takes a moment; the screen reads again in a few seconds anyway
+        setTimeout(() => void cameraSettings(dslr).catch(() => undefined), 500)
+        return null
+      } catch (e) {
+        const why = e instanceof Error ? e.message : String(e)
+        logger.log('warn', 'camera.exposure_failed', { key, value, why })
+        return `กล้องไม่รับค่านี้: ${why}`
+      }
+    })
+    ipcMain.handle('event:sign', async () => {
+      const ev = boothShare.event
+      if (!ev?.link) return 'ยังไม่ได้ตั้งเว็บรับรูป (share.baseUrl / studio.share.baseUrl)'
+      const dir = join(app.getPath('pictures'), 'Photobooth')
+      mkdirSync(dir, { recursive: true })
+      const file = join(dir, `qr-sign-${ev.code}.jpg`)
+      await writeFile(file, await renderSign(ev.name, ev.link, ALL_PHOTOS_LINES))
+      shell.showItemInFolder(file)
+      return null
+    })
+  }
+  machine.subscribe(push)
+  ipcMain.handle('booth:get-snapshot', () => machine.snapshot)
+  ipcMain.on('booth:event', (_e, ev: UiEvent) => machine.dispatch(ev))
+  // DEC-035: the live view of one countdown; a retake writes the same file again
+  ipcMain.handle('booth:clip', async (_e, shot: unknown, data: unknown) => {
+    const dir = machine.sessionDir
+    if (!motionOn || !dir || !Number.isInteger(shot) || (shot as number) < 1 || (shot as number) > 20) return
+    if (!(data instanceof ArrayBuffer) || data.byteLength > 50 * 1024 * 1024) return
+    try {
+      mkdirSync(join(dir, 'clips'), { recursive: true })
+      await writeFile(join(dir, 'clips', `${String(shot).padStart(2, '0')}.webm`), Buffer.from(data))
+    } catch (e) {
+      logger.log('warn', 'capture.clip_save_failed', { shot, error: String(e) })
+    }
+  })
+
+  await load()
+  if (guest) await loadInto(guest, 'guest')
+  if (cameraProgram) {
+    cameraProgram.start()
+    app.on('before-quit', () => cameraProgram.stop())
+  }
+  if (digicam?.opts.program) {
+    digicam.watch()
+    app.on('before-quit', () => digicam.stop())
+  }
+  await machine.start()
+  // DEC-036: the guests frame themselves on the live view before a round starts; the DSLR closes it after shooting
+  if (config.mode === 'event' && digicam) {
+    let last = 0
+    const show = () => {
+      if (Date.now() - last < 3000) return
+      last = Date.now()
+      void digicam.showLiveView()
+    }
+    show()
+    machine.subscribe((s) => {
+      if (s.state === 'Idle' || s.state === 'Instruction' || s.state === 'Review' || s.state === 'ShowQR') show()
+    })
+    setInterval(() => machine.snapshot.state === 'Idle' && show(), 20_000) // the camera was off or replugged
+  }
+
+  // ADM-4 / DEC-026: only a booth that takes real money reports; it has the server address and key already
+  if (config.mode === 'kiosk' && config.payment.provider === 'server') {
+    const ready = (p: Promise<{ ready: boolean; error?: string }>, name: string) => p.then((s) => (s.ready ? null : `${name}ไม่พร้อม: ${s.error ?? 'ไม่ทราบสาเหตุ'}`))
+    const reporter = new Reporter({
+      ...config.payment.server,
+      version: app.getVersion(),
+      state: () => machine.snapshot.state,
+      checks: {
+        ...(builtin ? { CAMERA: async () => builtin.problem } : {}),
+        ...(digicam?.opts.program ? { CAMERA: async () => digicam.problem } : {}),
+        PRINTER: () => ready(printer.status(), 'ปริ้นเตอร์'),
+        PAYMENT: () => ready(payment.health(), 'ระบบชำระเงิน')
+      },
+      logger
+    })
+    logger.onPaidFailure = (text) => reporter.incident(text)
+    reporter.start()
+    let told = false
+    app.on('before-quit', (e) => {
+      if (told) return
+      told = true
+      e.preventDefault()
+      void reporter.close().finally(() => app.quit())
+    })
+    win.on('session-end', () => void reporter.close()) // Windows is shutting down
+  }
+}
+
+app.on('window-all-closed', () => app.quit())
+// a reset that was cut short would leave the camera or the lights without power
+app.on('will-quit', (e) => {
+  if (!switches.busy) return
+  e.preventDefault()
+  void switches.close().finally(() => app.quit())
+})
+process.on('uncaughtException', (e) => logger.log('error', 'uncaught', { error: String(e), stack: e.stack }))
+process.on('unhandledRejection', (e) => logger.log('error', 'unhandled_rejection', { error: String(e) }))
+
+main().catch((e) => {
+  logger.log('error', 'app.start_failed', { error: String(e) })
+  app.exit(1)
+})

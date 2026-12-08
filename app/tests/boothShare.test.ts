@@ -167,6 +167,9 @@ describe('DEC-034: each booth session gets its own page', () => {
     expect(page.rounds.map((r: { id: string }) => r.id)).toEqual(['20261205120500', '20261205120000'])
     expect(page.rounds[1].photos).toHaveLength(2)
     expect(share.recentRounds().map((r) => r.id)).toEqual(['20261205120500', '20261205120000'])
+    // DEC-046: the event's editing is kept with the event, a new event starts without it
+    share.setEventEdit({ look: '', smooth: 40, blemish: true })
+    expect(t.make(undefined, eventFile).event!.edit).toEqual({ look: '', smooth: 40, blemish: true })
 
     const files = [...t.online.keys()].filter((k) => !k.endsWith('.json'))
     expect(share.setHidden('20261205120000', true)).toBe(true)

@@ -34,6 +34,8 @@ export interface EventPage {
   code: string
   name: string
   started: string
+  /** DEC-046: how every photo of this event is edited (set by the operator; none = as the booth's settings) */
+  edit?: PhotoEdit
 }
 
 interface Uploaded {
@@ -123,6 +125,14 @@ export class BoothShare {
     this.page = { code: newCode(), name: name.trim().slice(0, 80) || 'งาน', started: new Date().toISOString() }
     this.savePage()
     this.d.logger.log('info', 'share.event_new', { name: this.page.name })
+  }
+
+  /** DEC-046: the editing every round of this event gets from now on */
+  setEventEdit(edit: PhotoEdit): void {
+    if (!this.page) return
+    this.page = { ...this.page, edit }
+    this.savePage()
+    this.d.logger.log('info', 'share.event_edit', { smooth: edit.smooth, blemish: edit.blemish, moles: edit.moles === true })
   }
 
   renameEvent(name: string): void {
