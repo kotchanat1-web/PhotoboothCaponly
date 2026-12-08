@@ -145,5 +145,14 @@ export interface CameraSettingsInfo {
   error?: string
 }
 
+/** DEC-042: a test shot for setting the lights: the photo, its mean 0–255, % too bright / too dark, the settings */
+export interface TestShot {
+  url: string
+  mean: number
+  bright: number
+  dark: number
+  settings: Record<string, string>
+}
+
 /** Requests main sends to the renderer (camera frames come from the live view in the UI). */
 export type RpcMethod = 'camera:probe' | 'camera:grab'

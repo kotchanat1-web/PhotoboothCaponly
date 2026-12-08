@@ -1,11 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, screen, session, shell, systemPreferences } from 'electron'
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { basename, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { formatQueue, type EventSwitch, type ExposureKey, type PrintSize, type StudioCommand, type StudioState, type SwitchAction } from '../shared/studio'
 import { parseEdit } from '../shared/edit'
-import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettingsInfo, type Snapshot, type UiEvent } from '../shared/types'
+import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettingsInfo, type TestShot, type Snapshot, type UiEvent } from '../shared/types'
 import { loadConfig, type BoothConfig } from './config'
 import type { CameraDriver, CameraStatus } from './drivers/camera'
 import { BuiltinCamera } from './drivers/camera/builtin'
@@ -39,7 +39,7 @@ import { ALL_PHOTOS_LINES, renderSign } from './studio/sign'
 import { Studio } from './studio/studio'
 import { Tether } from './studio/tether'
 import { loadTemplates } from './templates'
-import { blend, gainFor, loadGain, meanBrightness, saveGain } from './liveBrightness'
+import { exposureOf, gainFor, LiveBrightness, lightReport, meanBrightness, previewUrl } from './liveBrightness'
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'booth', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
@@ -149,10 +149,20 @@ const boothShare = new BoothShare({
   logger
 })
 
-// DEC-040: the live view frame just before a shot vs the photo → how much to brighten the live view on screen
-const gainFile = join(dataDir, 'liveview-brightness.json')
+// DEC-040/042: the live view frame just before a shot vs the photo → how much to brighten the live view on screen;
+// a change of Shutter / F / ISO moves it at once
 let onGain: (g: number) => void = () => undefined
-let lastGain: number | null = existsSync(gainFile) ? loadGain(gainFile) : null
+const liveBrightness = new LiveBrightness(join(dataDir, 'liveview-brightness.json'), (g) => onGain(g))
+/** the last value of each setting the camera said (right after a shot a Nikon may leave the shutter out for a moment) */
+let knownSettings: Record<string, string> = {}
+/** read the settings and tell the live view brightening about them */
+async function cameraSettings(cam: CameraDriver): Promise<Awaited<ReturnType<NonNullable<CameraDriver['settings']>>> | null> {
+  if (!cam.settings) return null
+  const r = await cam.settings()
+  knownSettings = { ...knownSettings, ...Object.fromEntries(Object.entries(r.values).map(([k, v]) => [k, v.value])) }
+  liveBrightness.exposureNow(exposureOf(knownSettings))
+  return r
+}
 async function liveFrame(): Promise<Buffer> {
   if (builtin) return builtin.frame()
   const r = await net.fetch(`${digicam!.liveViewUrl}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(1500) })
@@ -182,25 +192,24 @@ function matchingLiveView(cam: CameraDriver): CameraDriver {
       await cam.capture(dest)
       if (!before) return
       // after the shot, so the round does not wait for it
-      void Promise.all([meanBrightness(before), meanBrightness(dest)])
+      void Promise.all([meanBrightness(before), meanBrightness(dest), cameraSettings(cam).catch(() => null)])
         .then(([live, photo]) => {
           const measured = gainFor(live, photo)
-          const g = measured === null ? null : (lastGain = blend(lastGain, measured))
-          logger.log('info', 'liveview.brightness', { live: Math.round(live), photo: Math.round(photo), measured, gain: g })
-          if (g !== null) {
-            saveGain(gainFile, g)
-            onGain(g)
-          }
+          const e = exposureOf(knownSettings)
+          if (measured !== null) liveBrightness.measured(measured, e)
+          logger.log('info', 'liveview.brightness', { live: Math.round(live), photo: Math.round(photo), measured, exposure: e, gain: liveBrightness.gain })
         })
         .catch((e) => logger.log('warn', 'liveview.brightness_failed', { error: String(e) }))
     }
   }
 }
 
+/** the DSLR as the booth uses it (focus on faces, live view brightening); null = webcam / mock */
+const dslrCamera = builtin ?? digicam ? matchingLiveView((builtin ?? digicam)!) : null
+
 function createMachine(payment: PaymentProvider): BoothMachine {
-  const dslr = builtin ?? digicam
   const camera: CameraDriver =
-    (dslr && matchingLiveView(dslr)) ??
+    dslrCamera ??
     new FrameCamera(
       config.camera.driver as 'mock' | 'webcam',
       // 10 s: a lost webcam stream is reopened before grabbing (ISS-007)
@@ -520,7 +529,7 @@ async function main(): Promise<void> {
   const payment = createPayment()
   const machine = createMachine(payment)
   if (builtin ?? digicam) {
-    machine.setLiveViewBrightness(loadGain(gainFile))
+    machine.setLiveViewBrightness(liveBrightness.gain)
     onGain = (g) => machine.setLiveViewBrightness(g)
   }
   // DEC-036: an event shows the live view to the guests on a second screen (HDMI); the notebook only controls.
@@ -540,18 +549,46 @@ async function main(): Promise<void> {
     ipcMain.handle('event:camera', async (): Promise<CameraSettingsInfo | null> => {
       if (!dslr?.settings) return null
       try {
-        const r = await dslr.settings()
+        const r = (await cameraSettings(dslr))!
         return { settings: r.values, mode: r.mode }
       } catch (e) {
         return { settings: {}, error: e instanceof Error ? e.message : String(e) }
       }
     })
+    // DEC-042: a real photo to set the lights by — not part of a round, not printed, not online
+    let testing = false
+    ipcMain.handle('event:test-shot', async (): Promise<TestShot | string> => {
+      if (!dslrCamera) return 'ไม่มีกล้อง DSLR'
+      if (testing) return 'กำลังถ่ายทดสอบอยู่'
+      if (!['Idle', 'ShowQR', 'DeviceError', 'Error'].includes(machine.snapshot.state)) return 'ถ่ายทดสอบได้เมื่อไม่มีรอบที่กำลังถ่าย'
+      testing = true
+      try {
+        const dir = join(dataDir, 'test-shots')
+        mkdirSync(dir, { recursive: true })
+        for (const old of readdirSync(dir).sort().slice(0, -4)) rmSync(join(dir, old), { force: true })
+        const file = join(dir, `test-${Date.now()}.jpg`)
+        await dslrCamera.prepare?.().catch(() => undefined)
+        await dslrCamera.capture(file)
+        await cameraSettings(dslr!).catch(() => null)
+        const r = await lightReport(file)
+        logger.log('info', 'camera.test_shot', { ...r, settings: knownSettings })
+        return { url: await previewUrl(file), ...r, settings: { ...knownSettings } }
+      } catch (e) {
+        return `ถ่ายทดสอบไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}`
+      } finally {
+        testing = false
+      }
+    })
+    // diagnostics: mean brightness 0–255 of the live view as the camera sends it (before any brightening)
+    ipcMain.handle('event:live-mean', async () => (dslr ? meanBrightness(await liveFrame()).catch(() => null) : null))
     ipcMain.handle('event:camera-set', async (_e, key: unknown, value: unknown): Promise<string | null> => {
       if (!dslr?.setSetting || !CAMERA_SETTINGS.includes(key as CameraSettingKey) || typeof value !== 'string') return 'ตั้งค่านี้ไม่ได้'
       if (machine.snapshot.state === 'Countdown' || machine.snapshot.state === 'Shooting') return 'รอถ่ายรูปนี้เสร็จก่อน'
       try {
         await dslr.setSetting(key as string, value)
         logger.log('info', 'camera.exposure_set', { key, value })
+        // the camera takes a moment; the screen reads again in a few seconds anyway
+        setTimeout(() => void cameraSettings(dslr).catch(() => undefined), 500)
         return null
       } catch (e) {
         const why = e instanceof Error ? e.message : String(e)

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettingsInfo, type EventInfo, type Snapshot, type TemplateInfo } from '../../../shared/types'
+import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettingsInfo, type EventInfo, type TestShot, type Snapshot, type TemplateInfo } from '../../../shared/types'
 import { grabFrame, LiveView, probeWebcam, setCameraConfig } from '../liveview'
 import { send, useRemaining } from '../screens/common'
 import './event.css'
@@ -149,6 +149,17 @@ function CameraBar({ s }: { s: Snapshot }) {
   const [cam, setCam] = useState<CameraSettingsInfo | null | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  const [test, setTest] = useState<TestShot | 'busy' | null>(null)
+  const free = s.state === 'Idle' || s.state === 'ShowQR' || s.state === 'DeviceError' || s.state === 'Error'
+  const testShot = async () => {
+    setTest('busy')
+    setNote(null)
+    const r = await window.booth.event.testShot()
+    if (typeof r === 'string') {
+      setNote(r)
+      setTest(null)
+    } else setTest(r)
+  }
   const shooting = s.state === 'Countdown' || s.state === 'Shooting' || s.state === 'CheckDevices' || s.state === 'RecoverCamera'
   const load = () => void window.booth.event.camera().then(setCam)
   useEffect(() => {
@@ -190,7 +201,39 @@ function CameraBar({ s }: { s: Snapshot }) {
           {cam.mode ? `กล้องอยู่โหมด ${cam.mode} — ` : ''}ปรับ Shutter และ F ได้เมื่อหมุนวงแหวนโหมดบนกล้องเป็น M (S ปรับได้แค่ Shutter, A ปรับได้แค่ F)
         </span>
       )}
+      <button className="ev-test" disabled={!free || busy || test === 'busy'} onClick={() => void testShot()}>
+        {test === 'busy' ? 'กำลังถ่ายทดสอบ…' : 'ถ่ายทดสอบแสง'}
+      </button>
       {note && <span className="ev-note">{note}</span>}
+      {test && test !== 'busy' && <TestShotView t={test} again={free ? () => void testShot() : undefined} close={() => setTest(null)} />}
+    </div>
+  )
+}
+
+/** DEC-042: the live view of this camera cannot show the real exposure; a real photo can */
+function TestShotView({ t, again, close }: { t: TestShot; again?: () => void; close: () => void }) {
+  const hints: string[] = []
+  if (t.mean < 80) hints.push('ค่อนข้างมืด')
+  if (t.mean > 170) hints.push('ค่อนข้างสว่าง')
+  if (t.bright >= 2) hints.push(`ขาวจนไม่เห็นรายละเอียด ${t.bright}%`)
+  if (t.dark >= 5) hints.push(`ดำจนไม่เห็นรายละเอียด ${t.dark}%`)
+  const used = [t.settings.shutterspeed, t.settings.aperture && `F${t.settings.aperture}`, t.settings.iso && `ISO ${t.settings.iso}`, t.settings.whitebalance].filter(Boolean).join(' · ')
+  return (
+    <div className="ev-testshot">
+      <img src={t.url} alt="" />
+      <div className="ev-testinfo">
+        <div>{used}</div>
+        <div>
+          สว่างเฉลี่ย <b>{t.mean}</b>/255 · ขาวเกิน {t.bright}% · ดำเกิน {t.dark}%
+        </div>
+        <div className={hints.length ? 'ev-note' : 'ev-ok'}>{hints.length ? hints.join(' · ') : 'แสงพอดี'}</div>
+        <div className="ev-row">
+          {again && <button onClick={again}>ถ่ายทดสอบอีกครั้ง</button>}
+          <button className="ev-quiet" onClick={close}>
+            ปิด
+          </button>
+        </div>
+      </div>
     </div>
   )
 }

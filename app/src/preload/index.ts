@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { CameraInfo, EventSummary, EventSwitch, ExposureKey, PrinterInfo, PrintSize, RemoteInfo, ShareInfo, SwitchAction, SwitchInfo, StudioCommand, StudioResult, StudioState } from '../shared/studio'
-import type { BoothMode, CameraSettingKey, CameraSettingsInfo, EventInfo, RpcMethod, Snapshot, UiEvent } from '../shared/types'
+import type { BoothMode, CameraSettingKey, CameraSettingsInfo, EventInfo, TestShot, RpcMethod, Snapshot, UiEvent } from '../shared/types'
 
 type RpcHandler = () => Promise<unknown>
 const handlers = new Map<RpcMethod, RpcHandler>()
@@ -67,7 +67,9 @@ const api = {
     saveSign: (): Promise<string | null> => ipcRenderer.invoke('event:sign'),
     /** DEC-039 */
     camera: (): Promise<CameraSettingsInfo | null> => ipcRenderer.invoke('event:camera'),
-    setCamera: (key: CameraSettingKey, value: string): Promise<string | null> => ipcRenderer.invoke('event:camera-set', key, value)
+    setCamera: (key: CameraSettingKey, value: string): Promise<string | null> => ipcRenderer.invoke('event:camera-set', key, value),
+    liveMean: (): Promise<number | null> => ipcRenderer.invoke('event:live-mean'),
+    testShot: (): Promise<TestShot | string> => ipcRenderer.invoke('event:test-shot')
   },
   /** DEC-035: the live view recorded during the countdown before shot `shot` */
   saveClip: (shot: number, data: ArrayBuffer): Promise<void> => ipcRenderer.invoke('booth:clip', shot, data),
