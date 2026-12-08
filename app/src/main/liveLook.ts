@@ -67,11 +67,22 @@ export function luma(h: [Float64Array, Float64Array, Float64Array]): number {
   return 0.2126 * mean(h[0]) + 0.7152 * mean(h[1]) + 0.0722 * mean(h[2])
 }
 
+/** a live view frame darker or brighter than this was caught while the camera was busy (shooting, aperture moving) */
+export const LIVE_MEAN_RANGE = [40, 235] as const
+
+/**
+ * DEC-044 fix: a look made from a nearly black live frame (mean 16 seen on the D7100 right after the aperture changed)
+ * turned the whole screen white with magenta/yellow blocks. Such a look is never used.
+ */
+export function usableLook(look: LiveLook): boolean {
+  return look.liveMean >= LIVE_MEAN_RANGE[0] && look.liveMean <= LIVE_MEAN_RANGE[1]
+}
+
 export async function makeLook(live: Buffer, photo: Buffer | string): Promise<LiveLook | null> {
   const [l, p] = await Promise.all([channelHistograms(live), channelHistograms(photo)])
   const liveMean = luma(l)
-  if (liveMean < 2) return null // a black frame says nothing
-  return { curves: [matchCurve(l[0], p[0]), matchCurve(l[1], p[1]), matchCurve(l[2], p[2])], liveMean: Math.round(liveMean * 10) / 10 }
+  const look = { curves: [matchCurve(l[0], p[0]), matchCurve(l[1], p[1]), matchCurve(l[2], p[2])], liveMean: Math.round(liveMean * 10) / 10 }
+  return usableLook(look) ? look : null
 }
 
 /** the last look and whether the screen uses it; kept across restarts */
@@ -84,7 +95,7 @@ export class LookStore {
       const j = JSON.parse(readFileSync(file, 'utf8')) as { look?: LiveLook; simulate?: unknown }
       if (j.simulate === false) this.simulate = false
       const ok = (c: unknown) => Array.isArray(c) && c.length === 256 && c.every((n) => typeof n === 'number')
-      if (j.look && Array.isArray(j.look.curves) && j.look.curves.length === 3 && j.look.curves.every(ok) && j.look.liveMean > 0) this.look = j.look
+      if (j.look && Array.isArray(j.look.curves) && j.look.curves.length === 3 && j.look.curves.every(ok) && usableLook(j.look)) this.look = j.look
     } catch {
       // nothing measured yet on this PC
     }

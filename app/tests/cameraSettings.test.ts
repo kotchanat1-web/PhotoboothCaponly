@@ -5,7 +5,7 @@ import { createCanvas } from '@napi-rs/canvas'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DigicamCamera, keepChoice, type DigicamExposure } from '../src/main/drivers/camera/digicam'
 import { faceToFocus, lightReport, meanBrightness } from '../src/main/liveBrightness'
-import { LookStore, makeLook, matchCurve } from '../src/main/liveLook'
+import { LookStore, makeLook, matchCurve, usableLook } from '../src/main/liveLook'
 import { advise, isoNumber, shutterSeconds, stopsNeeded } from '../src/main/exposureAdvice'
 import { readExif, shutterText } from '../src/main/exif'
 import { histogram, LookMapper, stopsFor } from '../src/renderer/src/toneMap'
@@ -289,5 +289,16 @@ describe('DEC-044 the live view looks like the last photo', () => {
     const bad = new LookStore(f)
     expect(bad.look).toBeNull()
     expect(bad.simulate).toBe(true)
+  })
+})
+
+describe('DEC-044 fix: a look from a nearly black live frame is never used', () => {
+  it('the look the D7100 left after the aperture changed (live mean 16, everything pushed to white)', () => {
+    const ramp = (to: number[]) => Array.from({ length: 256 }, (_, v) => Math.min(255, Math.round(to[0]! + (v * (to[1]! - to[0]!)) / 32)))
+    const broken = { liveMean: 16.1, curves: [ramp([20, 236]), ramp([41, 252]), ramp([108, 255])] }
+    expect(usableLook(broken)).toBe(false)
+    expect(usableLook({ ...broken, liveMean: 250 })).toBe(false) // a white frame says nothing either
+    const gentle = Array.from({ length: 256 }, (_, v) => Math.min(255, Math.round(v * 1.3)))
+    expect(usableLook({ liveMean: 110, curves: [gentle, gentle, gentle] })).toBe(true)
   })
 })

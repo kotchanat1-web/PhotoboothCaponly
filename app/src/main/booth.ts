@@ -166,7 +166,8 @@ function learnLook(before: Buffer | null, photo: string): void {
   void makeLook(before, photo)
     .then((l) => {
       if (l) lookStore.set(l)
-      logger.log('info', 'liveview.look', { liveMean: l?.liveMean ?? null })
+      // null = the live frame was not usable (camera busy): the old look stays
+      logger.log(l ? 'info' : 'warn', 'liveview.look', { liveMean: l?.liveMean ?? null, kept: !l })
     })
     .catch((e) => logger.log('warn', 'liveview.look_failed', { error: String(e) }))
 }
@@ -192,7 +193,8 @@ async function restoreCamera(cam: CameraDriver): Promise<void> {
       if (i) await new Promise((r) => setTimeout(r, 5000))
       const r = await cameraSettings(cam).catch(() => null)
       if (!r || !Object.keys(r.values).length) continue
-      const plan = cameraMemory.plan(r.values as CameraSettings)
+      // an ISO the camera ignores for photos is matched to the photos instead (matchIso)
+      const plan = cameraMemory.plan(r.values as CameraSettings).filter(([k]) => !(k === 'iso' && isoIgnored))
       const done: string[] = []
       const failed: string[] = []
       for (const [k, v] of plan) {
@@ -205,7 +207,7 @@ async function restoreCamera(cam: CameraDriver): Promise<void> {
         }
       }
       logger.log('info', 'camera.restored', { saved: cameraMemory.saved, done, failed })
-      const same = Object.entries(cameraMemory.saved).map(([k, v]) => `${SETTING_NAME[k as CameraSettingKey]} ${v}`)
+      const same = Object.entries(cameraMemory.saved).filter(([k]) => !(k === 'iso' && isoIgnored)).map(([k, v]) => `${SETTING_NAME[k as CameraSettingKey]} ${v}`)
       restored = {
         at: Date.now(),
         text: done.length
@@ -214,6 +216,7 @@ async function restoreCamera(cam: CameraDriver): Promise<void> {
             ? `ตั้งค่ากล้องตามครั้งก่อนไม่ได้: ${failed.join(', ')} — กล้องอาจไม่อยู่โหมด M`
             : `ค่ากล้องตรงกับครั้งก่อนอยู่แล้ว (${same.join(', ')})`
       }
+      await matchIso(cam)
       if (done.length) await cameraSettings(cam).catch(() => null)
       return
     }
@@ -283,12 +286,37 @@ let { isoIgnored, realIso } = ((): { isoIgnored: boolean; realIso: number | null
 function noteShot(exif: ShotExif, set: Record<string, string>): void {
   const iso = isoNumber(set['iso'] ?? '')
   if (!exif.iso || !iso) return
-  isoIgnored = Math.abs(Math.log2(exif.iso / iso)) > 0.2
+  // sticky: once seen, the program sets its ISO to the photos' (matchIso) and the photos then match on purpose
+  isoIgnored = isoIgnored || Math.abs(Math.log2(exif.iso / iso)) > 0.2
   realIso = exif.iso
   try {
     writeFileSync(isoFile, JSON.stringify({ isoIgnored, realIso }))
   } catch {
     // the next photo says it again
+  }
+}
+
+/**
+ * DEC-048 fix: the D7100 shoots at the ISO of the camera body but shows its live view at the ISO the program set
+ * (ISO 100 vs 5000 on the body = live view almost black, mean 3 of 255). Once photos show the program's ISO is ignored,
+ * the program's ISO is set to the photos' ISO, so the live view is as bright as the photo.
+ */
+async function matchIso(cam: CameraDriver): Promise<void> {
+  if (!isoIgnored || !realIso || !cam.setSetting) return
+  const r = await cameraSettings(cam).catch(() => null)
+  const iso = r?.values['iso']
+  if (!iso || iso.enabled === false) return
+  const near = iso.values
+    .map((v) => ({ v, n: isoNumber(v) }))
+    .filter((x): x is { v: string; n: number } => x.n !== null)
+    .sort((a, b) => Math.abs(Math.log2(a.n / realIso!)) - Math.abs(Math.log2(b.n / realIso!)))[0]
+  if (!near || isoNumber(iso.value) === near.n) return
+  try {
+    await cam.setSetting('iso', near.v)
+    cameraMemory.remember('iso', near.v)
+    logger.log('info', 'camera.iso_matched', { from: iso.value, to: near.v, photos: realIso })
+  } catch (e) {
+    logger.log('warn', 'camera.iso_match_failed', { why: e instanceof Error ? e.message : String(e) })
   }
 }
 
@@ -733,6 +761,7 @@ async function main(): Promise<void> {
       const mismatch = mismatches(exif, set)
       logger.log('info', 'camera.test_shot', { ...r, need, advice, shot, set, mismatch })
       if (isoIgnored) mismatch.push('กล้องไม่รับ ISO จากโปรแกรม — ตั้ง ISO ที่ตัวกล้องแทน (ค่าแนะนำจะไม่เปลี่ยน ISO)')
+      await matchIso(dslr!)
       return { url: await previewUrl(file), ...r, settings: set, shot, mismatch, need, advice }
     }
     // right after a shot the camera reports no values for a moment (seen on a D7100): try again a little later
@@ -870,6 +899,7 @@ async function main(): Promise<void> {
     show()
     machine.subscribe((s) => {
       if (s.state === 'Idle' || s.state === 'Instruction' || s.state === 'Review' || s.state === 'ShowQR') show()
+      if (s.state === 'Idle') void matchIso(digicam)
     })
     setInterval(() => machine.snapshot.state === 'Idle' && show(), 20_000) // the camera was off or replugged
   }
