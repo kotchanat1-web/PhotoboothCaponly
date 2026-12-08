@@ -199,14 +199,14 @@ export class DigicamCamera implements CameraDriver {
   }
 
   /** DEC-039: what each exposure setting is now and may be (a setting the camera does not offer now is left out) */
-  async settings(): Promise<Record<string, { value: string; values: string[] }>> {
+  async settings(): Promise<{ values: Record<string, { value: string; values: string[] }>; mode?: string }> {
     const out: Record<string, { value: string; values: string[] }> = {}
     for (const key of EXPOSURE_KEYS) {
       const values = await this.list(key).catch(() => [] as string[])
       const value = (await this.slc('get', key).catch(() => '')).trim()
       if (values.length && value) out[key] = { value, values }
     }
-    return out
+    return { values: out }
   }
 
   async setSetting(key: string, value: string): Promise<void> {

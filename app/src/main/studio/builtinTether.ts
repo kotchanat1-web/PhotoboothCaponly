@@ -57,7 +57,7 @@ export class BuiltinTether {
     const r = this.program.report
     const before = this.info_
     const exposure: CameraInfo['exposure'] = {}
-    for (const k of EXPOSURE) if (r?.exposure?.[k]) exposure[k] = r.exposure[k]
+    for (const k of EXPOSURE) if (r?.exposure?.[k] && r.exposure[k].enabled !== false) exposure[k] = r.exposure[k]
     const state: CameraInfo['state'] = r ? (r.name !== null ? 'ready' : r.otherProgram ? 'other_program' : 'no_camera') : this.program.state === 'not_installed' ? 'not_installed' : 'starting'
     if (state === 'ready') this.wasReady = true
     this.info_ = {

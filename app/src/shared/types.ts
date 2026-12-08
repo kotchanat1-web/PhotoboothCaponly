@@ -137,7 +137,13 @@ export interface EventInfo {
 export const CAMERA_SETTINGS = ['shutterspeed', 'aperture', 'iso', 'whitebalance'] as const
 export type CameraSettingKey = (typeof CAMERA_SETTINGS)[number]
 /** a key the camera does not let us set right now (e.g. not in M) is left out */
-export type CameraSettings = Partial<Record<CameraSettingKey, { value: string; values: string[] }>>
+export type CameraSettings = Partial<Record<CameraSettingKey, { value: string; values: string[]; enabled?: boolean }>>
+/** what the event screen gets: the settings and the camera's exposure mode (when the camera says it) */
+export interface CameraSettingsInfo {
+  settings: CameraSettings
+  mode?: string
+  error?: string
+}
 
 /** Requests main sends to the renderer (camera frames come from the live view in the UI). */
 export type RpcMethod = 'camera:probe' | 'camera:grab'

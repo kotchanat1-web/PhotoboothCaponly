@@ -25,7 +25,7 @@ export interface CameraDriver {
   /** DEC-041: the shot comes in about 2 s — focus now (on the face) so the shutter does not focus on the background */
   prepare?(): Promise<void>
   /** DEC-039: current exposure and the values the camera offers (DSLR drivers) */
-  settings?(): Promise<Record<string, { value: string; values: string[] }>>
+  settings?(): Promise<{ values: Record<string, { value: string; values: string[]; enabled?: boolean }>; mode?: string }>
   /** DEC-039: set one exposure value on the camera; throws with the reason */
   setSetting?(key: string, value: string): Promise<void>
 }

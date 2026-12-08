@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { CameraInfo, EventSummary, EventSwitch, ExposureKey, PrinterInfo, PrintSize, RemoteInfo, ShareInfo, SwitchAction, SwitchInfo, StudioCommand, StudioResult, StudioState } from '../shared/studio'
-import type { BoothMode, CameraSettingKey, CameraSettings, EventInfo, RpcMethod, Snapshot, UiEvent } from '../shared/types'
+import type { BoothMode, CameraSettingKey, CameraSettingsInfo, EventInfo, RpcMethod, Snapshot, UiEvent } from '../shared/types'
 
 type RpcHandler = () => Promise<unknown>
 const handlers = new Map<RpcMethod, RpcHandler>()
@@ -66,7 +66,7 @@ const api = {
     /** writes the QR sign and shows it in Explorer; answers an error text or null */
     saveSign: (): Promise<string | null> => ipcRenderer.invoke('event:sign'),
     /** DEC-039 */
-    camera: (): Promise<{ settings: CameraSettings; error?: string } | null> => ipcRenderer.invoke('event:camera'),
+    camera: (): Promise<CameraSettingsInfo | null> => ipcRenderer.invoke('event:camera'),
     setCamera: (key: CameraSettingKey, value: string): Promise<string | null> => ipcRenderer.invoke('event:camera-set', key, value)
   },
   /** DEC-035: the live view recorded during the countdown before shot `shot` */

@@ -32,7 +32,7 @@ describe('DEC-039 camera settings from the event screen', () => {
     const lists: Record<string, string> = { shutterspeed: '', aperture: '', iso: '100\n200\n400', whitebalance: 'Auto\nDaylight' }
     const now: Record<string, string> = { iso: '200', whitebalance: 'Auto' }
     const { cam } = digicam((cmd, p1) => (cmd === 'list' ? (lists[p1] ?? '') : (now[p1] ?? '')))
-    expect(await cam.settings()).toEqual({
+    expect((await cam.settings()).values).toEqual({
       iso: { value: '200', values: ['100', '200', '400'] },
       whitebalance: { value: 'Auto', values: ['Auto', 'Daylight'] }
     })

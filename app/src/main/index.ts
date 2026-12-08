@@ -5,7 +5,7 @@ import { basename, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { formatQueue, type EventSwitch, type ExposureKey, type PrintSize, type StudioCommand, type StudioState, type SwitchAction } from '../shared/studio'
 import { parseEdit } from '../shared/edit'
-import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettings, type Snapshot, type UiEvent } from '../shared/types'
+import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettingsInfo, type Snapshot, type UiEvent } from '../shared/types'
 import { loadConfig, type BoothConfig } from './config'
 import type { CameraDriver, CameraStatus } from './drivers/camera'
 import { BuiltinCamera } from './drivers/camera/builtin'
@@ -537,10 +537,11 @@ async function main(): Promise<void> {
     ipcMain.handle('event:hide', (_e, id: string, hidden: boolean) => boothShare.setHidden(String(id), hidden === true))
     // DEC-039: Shutter / F / ISO / WB of the DSLR from the notebook; null = no DSLR (webcam or mock)
     const dslr = builtin ?? digicam
-    ipcMain.handle('event:camera', async (): Promise<{ settings: CameraSettings; error?: string } | null> => {
+    ipcMain.handle('event:camera', async (): Promise<CameraSettingsInfo | null> => {
       if (!dslr?.settings) return null
       try {
-        return { settings: await dslr.settings() }
+        const r = await dslr.settings()
+        return { settings: r.values, mode: r.mode }
       } catch (e) {
         return { settings: {}, error: e instanceof Error ? e.message : String(e) }
       }

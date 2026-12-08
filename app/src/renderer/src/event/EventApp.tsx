@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettings, type EventInfo, type Snapshot, type TemplateInfo } from '../../../shared/types'
+import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettingsInfo, type EventInfo, type Snapshot, type TemplateInfo } from '../../../shared/types'
 import { grabFrame, LiveView, probeWebcam, setCameraConfig } from '../liveview'
 import { send, useRemaining } from '../screens/common'
 import './event.css'
@@ -146,7 +146,7 @@ function Operator({ s, info, reload }: { s: Snapshot; info: EventInfo; reload: (
 const SETTING_LABEL: Record<CameraSettingKey, string> = { shutterspeed: 'Shutter', aperture: 'F', iso: 'ISO', whitebalance: 'WB' }
 
 function CameraBar({ s }: { s: Snapshot }) {
-  const [cam, setCam] = useState<{ settings: CameraSettings; error?: string } | null | undefined>(undefined)
+  const [cam, setCam] = useState<CameraSettingsInfo | null | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const shooting = s.state === 'Countdown' || s.state === 'Shooting' || s.state === 'CheckDevices' || s.state === 'RecoverCamera'
@@ -168,7 +168,8 @@ function CameraBar({ s }: { s: Snapshot }) {
     setBusy(false)
   }
   const settings = cam?.settings ?? {}
-  const locked = cam && !cam.error && (!settings.shutterspeed || !settings.aperture)
+  const can = (k: CameraSettingKey) => !!settings[k] && settings[k]!.enabled !== false && settings[k]!.values.length > 0
+  const locked = cam && !cam.error && (!can('shutterspeed') || !can('aperture'))
   return (
     <div className="ev-camset">
       {CAMERA_SETTINGS.map((k) => {
@@ -176,7 +177,7 @@ function CameraBar({ s }: { s: Snapshot }) {
         return (
           <label key={k}>
             <span>{SETTING_LABEL[k]}</span>
-            <select disabled={!e || busy || shooting} value={e?.value ?? ''} onChange={(ev) => void set(k, ev.target.value)}>
+            <select disabled={!can(k) || busy || shooting} value={e?.value ?? ''} onChange={(ev) => void set(k, ev.target.value)}>
               {e ? (e.values.includes(e.value) ? e.values : [e.value, ...e.values]).map((v) => <option key={v}>{v}</option>) : <option value="">—</option>}
             </select>
           </label>
@@ -184,7 +185,11 @@ function CameraBar({ s }: { s: Snapshot }) {
       })}
       {cam === undefined && <span className="ev-note">กำลังอ่านค่ากล้อง</span>}
       {cam?.error && <span className="ev-note">อ่านค่ากล้องไม่ได้: {cam.error}</span>}
-      {locked && <span className="ev-note">ปรับ Shutter / F ได้เมื่อหมุนวงแหวนโหมดบนกล้องเป็น M</span>}
+      {locked && (
+        <span className="ev-note">
+          {cam.mode ? `กล้องอยู่โหมด ${cam.mode} — ` : ''}ปรับ Shutter และ F ได้เมื่อหมุนวงแหวนโหมดบนกล้องเป็น M (S ปรับได้แค่ Shutter, A ปรับได้แค่ F)
+        </span>
+      )}
       {note && <span className="ev-note">{note}</span>}
     </div>
   )

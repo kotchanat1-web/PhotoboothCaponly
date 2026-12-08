@@ -193,16 +193,58 @@ static class Program
         }
         r["name"] = string.IsNullOrEmpty(c.DeviceName) ? "camera" : c.DeviceName;
         r["battery"] = c.Battery;
+        RefreshExposure(c);
         var e = new Dictionary<string, object>();
         foreach (var key in new[] { "shutterspeed", "aperture", "iso", "whitebalance" })
         {
             var p = Property(c, key);
-            if (p == null || !p.IsEnabled || string.IsNullOrEmpty(p.Value)) continue;
+            if (p == null || string.IsNullOrEmpty(p.Value)) continue;
             var values = Copy(p.Values);
-            if (values.Count > 0) e[key] = new Dictionary<string, object> { { "value", p.Value }, { "values", values } };
+            // DEC-039: one the camera does not let us set now (its mode decides it) is still shown, not settable
+            if (values.Count > 0 || !p.IsEnabled)
+                e[key] = new Dictionary<string, object> { { "value", p.Value }, { "values", values }, { "enabled", p.IsEnabled && values.Count > 0 } };
         }
         r["exposure"] = e;
+        try { if (c.Mode != null && !string.IsNullOrEmpty(c.Mode.Value)) r["mode"] = c.Mode.Value; } catch (Exception) { }
         return r;
+    }
+
+    static DateTime refreshedAt = DateTime.MinValue;
+
+    /// <summary>
+    /// DEC-039: seen with a D7100 in M with live view on: the library says F cannot be set and has no shutter value.
+    /// Its own (private) "read these again" steps put that right; run them when the camera's mode says they should be settable.
+    /// </summary>
+    static void RefreshExposure(ICameraDevice c)
+    {
+        if ((DateTime.UtcNow - refreshedAt).TotalSeconds < 10) return;
+        string mode;
+        try { mode = c.Mode == null ? null : c.Mode.Value; } catch (Exception) { return; }
+        if (string.IsNullOrEmpty(mode)) return;
+        bool shutter = mode == "M" || mode == "S", aperture = mode == "M" || mode == "A";
+        bool wrong = (shutter && (c.ShutterSpeed == null || !c.ShutterSpeed.IsEnabled || string.IsNullOrEmpty(c.ShutterSpeed.Value)))
+            || (aperture && (c.FNumber == null || !c.FNumber.IsEnabled));
+        if (!wrong) return;
+        refreshedAt = DateTime.UtcNow;
+        lock (liveLock)
+        {
+            CallInside(c, "ReInitShutterSpeed");
+            CallInside(c, "ReInitFNumber", true);
+            CallInside(c, "Mode_ValueChanged", c.Mode, mode, c.Mode.NumericValue);
+        }
+        LogLine("info", "exposure settings read again (mode " + mode + ")");
+    }
+
+    static void CallInside(object o, string name, params object[] args)
+    {
+        for (var t = o.GetType(); t != null; t = t.BaseType)
+        {
+            var m = t.GetMethod(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly);
+            if (m == null) continue;
+            try { m.Invoke(o, args); }
+            catch (Exception e) { LogLine("error", name + ": " + (e.InnerException ?? e).Message); }
+            return;
+        }
     }
 
     /// <summary>Only one program at a time can hold a camera; name the one that is in the way.</summary>

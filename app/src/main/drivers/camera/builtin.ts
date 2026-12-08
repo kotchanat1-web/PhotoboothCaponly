@@ -62,8 +62,9 @@ export class BuiltinCamera implements CameraDriver {
     await this.o.program.request('focus', point ?? {}, 6000)
   }
 
-  async settings(): Promise<Record<string, { value: string; values: string[] }>> {
-    return (await this.o.program.look())?.exposure ?? {}
+  async settings(): Promise<{ values: Record<string, { value: string; values: string[]; enabled?: boolean }>; mode?: string }> {
+    const r = await this.o.program.look()
+    return { values: r?.exposure ?? {}, mode: r?.mode }
   }
 
   async setSetting(key: string, value: string): Promise<void> {

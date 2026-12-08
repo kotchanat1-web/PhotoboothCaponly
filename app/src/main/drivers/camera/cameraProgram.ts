@@ -37,7 +37,10 @@ export interface CameraReport {
   /** null = no camera */
   name: string | null
   battery?: number
-  exposure?: Record<string, { value: string; values: string[] }>
+  /** enabled false = the camera's mode does not let us set it now (DEC-039) */
+  exposure?: Record<string, { value: string; values: string[]; enabled?: boolean }>
+  /** exposure mode on the camera's dial, e.g. "M", "A", "P" (DEC-039) */
+  mode?: string
   /** how long the current photo has been on its way */
   transferSec: number
   /** another camera program that is open and may be holding the camera */
