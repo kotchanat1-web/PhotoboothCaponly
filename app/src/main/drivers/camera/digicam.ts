@@ -141,6 +141,11 @@ export class DigicamCamera implements CameraDriver {
     }
   }
 
+  /** DEC-036: open live view now (an event shows it to the guests all the time, not only during a round) */
+  async showLiveView(): Promise<void> {
+    await this.fetch(`${this.base()}/?CMD=LiveViewWnd_Show`, { signal: AbortSignal.timeout(REQUEST_MS) }).catch(() => undefined)
+  }
+
   get liveViewUrl(): string {
     return `${this.base()}/liveview.jpg`
   }
@@ -198,7 +203,15 @@ export class DigicamCamera implements CameraDriver {
     const dir = dirname(destPath)
     const stem = `${basename(destPath, extname(destPath))}-dcc-${Date.now()}`
     const reply = await this.slc('capture', join(dir, stem), '', CAPTURE_REQUEST_MS)
-    if (reply !== 'OK') throw new Error(`digiCamControl capture failed: ${reply}`)
+    if (/invalid status/i.test(reply)) {
+      // DEC-038: a Nikon (seen on the D7100) refuses this while live view is on, which an event keeps on all the
+      // time. digiCamControl's live view shutter works, but takes no file name: point its folder and name there.
+      for (const [key, value] of [['session.folder', dir], ['session.filenametemplate', stem]] as const) {
+        const set = await this.slc('set', key, value)
+        if (set !== 'OK') throw new Error(`digiCamControl capture failed: ${reply} (set ${key}: ${set})`)
+      }
+      await this.fetch(`${this.base()}/?CMD=LiveView_Capture`, { signal: AbortSignal.timeout(CAPTURE_REQUEST_MS) })
+    } else if (reply !== 'OK') throw new Error(`digiCamControl capture failed: ${reply}`)
 
     const until = Date.now() + this.opts.captureTimeoutMs
     let lastSize = -1

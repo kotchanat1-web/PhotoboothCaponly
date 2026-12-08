@@ -117,6 +117,32 @@ describe('digiCamControl camera (DEC-016, CAM-1)', () => {
     expect(calls[0]!.slice('capture '.length).startsWith(join(dir, '01-dcc-'))).toBe(true)
   })
 
+  it('capture: "Invalid status" while live view is on → live view shutter into the same folder and name (DEC-038)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dcc-'))
+    tmp.push(dir)
+    const set: Record<string, string> = {}
+    const calls: string[] = []
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = new URL(String(input))
+      const cmd = url.searchParams.get('CMD')
+      if (cmd) {
+        calls.push(`CMD ${cmd}`)
+        if (cmd === 'LiveView_Capture') setTimeout(() => writeFileSync(join(set['session.folder']!, `${set['session.filenametemplate']}.jpg`), 'LV'), 20)
+        return new Response('<html>')
+      }
+      const slc = url.searchParams.get('slc')
+      calls.push(`${slc} ${url.searchParams.get('param1')}`)
+      if (slc === 'set') set[url.searchParams.get('param1')!] = url.searchParams.get('param2')!
+      return new Response(slc === 'capture' ? 'Invalid status.' : 'OK')
+    }) as typeof fetch
+    const dest = join(dir, '01.jpg')
+    await camera(fetchImpl).capture(dest)
+    expect(readFileSync(dest, 'utf8')).toBe('LV')
+    expect(set['session.folder']).toBe(dir)
+    expect(set['session.filenametemplate']).toMatch(/^01-dcc-\d+$/)
+    expect(calls.at(-1)).toBe('CMD LiveView_Capture')
+  })
+
   it('capture: camera saves RAW only → clear error (set quality to JPEG)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dcc-'))
     tmp.push(dir)

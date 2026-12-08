@@ -279,7 +279,12 @@ async function main(): Promise<void> {
         )
       }
       if (!digicam) return notFound()
-      return net.fetch(digicam.liveViewUrl, { signal: AbortSignal.timeout(3000) }).catch(() => notFound())
+      // CHG-033: the URL never changes and digiCamControl sends no cache header, so Chromium kept handing back
+      // an old frame (live view not real time) — ask for a fresh one every time
+      return net
+        .fetch(`${digicam.liveViewUrl}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(3000) })
+        .then((r) => new Response(r.body, { status: r.status, headers: { 'content-type': 'image/jpeg', 'cache-control': 'no-store' } }))
+        .catch(() => notFound())
     }
     if (u.host === 'studio') {
       const p = studio?.filePath(parts[0] ?? '', (parts[1] ?? '').replace(/\.jpg$/, ''))
@@ -513,6 +518,20 @@ async function main(): Promise<void> {
     app.on('before-quit', () => digicam.stop())
   }
   await machine.start()
+  // DEC-036: the guests frame themselves on the live view before a round starts; the DSLR closes it after shooting
+  if (config.mode === 'event' && digicam) {
+    let last = 0
+    const show = () => {
+      if (Date.now() - last < 3000) return
+      last = Date.now()
+      void digicam.showLiveView()
+    }
+    show()
+    machine.subscribe((s) => {
+      if (s.state === 'Idle' || s.state === 'Instruction' || s.state === 'Review' || s.state === 'ShowQR') show()
+    })
+    setInterval(() => machine.snapshot.state === 'Idle' && show(), 20_000) // the camera was off or replugged
+  }
 
   // ADM-4 / DEC-026: only a booth that takes real money reports; it has the server address and key already
   if (config.mode === 'kiosk' && config.payment.provider === 'server') {

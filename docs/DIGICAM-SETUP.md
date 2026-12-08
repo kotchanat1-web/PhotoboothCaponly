@@ -52,4 +52,6 @@ http://127.0.0.1:5513/?slc=list&param1=whitebalance&param2=
 | `device.not_ready` … `no camera in digiCamControl` | เปิดโปรแกรมแล้ว แต่ไม่เห็นกล้อง |
 | `capture.failed` … `did not appear within` | สั่งถ่ายแล้วไม่ได้ไฟล์ใน 20 วินาที (`camera.digicam.captureTimeoutMs`) |
 
+Nikon (ลองกับ D7100): ต้องมีการ์ดในกล้อง ไม่งั้นกล้องไม่ลั่นชัตเตอร์ (หรือตั้ง Setup → Slot empty release lock → Enable release); ขณะ live view เปิด Nikon ไม่รับคำสั่งถ่ายปกติ ("Invalid status") — โปรแกรมเปลี่ยนไปถ่ายผ่าน live view เอง (DEC-038)
+
 Live view: แอปขอ `?CMD=LiveViewWnd_Show` แล้วดึงภาพจาก `/liveview.jpg` (ผ่าน `booth://liveview/frame.jpg`) — ถ้าจอ live view ดำ ให้ลองเปิด Live View ในหน้าต่าง digiCamControl เอง แล้วแจ้งผล
