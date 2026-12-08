@@ -100,3 +100,10 @@ button.secondary { background: #444; border: 2px solid #fff; }
   .filter-looks { max-height: 20vh; grid-template-columns: repeat(4, minmax(0, 20vw)); }
   .filter-row span { width: auto; }
 }
+
+/* DEC-045: coupon code pad */
+.coupon-code { font-size: 7vh; font-weight: 700; letter-spacing: 1.2vh; min-width: 40vw; padding: 1vh 2vw; border-bottom: 3px solid #fff; text-align: center; }
+.coupon-error { color: #ffb4a2; font-size: 3vh; }
+.keypad { display: grid; grid-template-columns: repeat(3, 14vh); gap: 1.5vh; }
+.keypad button { font-size: 4.5vh; height: 11vh; padding: 0; }
+.keypad button.ok { background: #2a9d8f; font-size: 3.4vh; }

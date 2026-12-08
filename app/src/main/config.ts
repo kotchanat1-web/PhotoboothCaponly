@@ -7,6 +7,11 @@ export interface BoothConfig {
   boothName: string
   window: { fullscreen: boolean; kiosk: boolean; width: number; height: number }
   prices: Record<string, number>
+  /**
+   * DEC-045: free coupon codes of this booth, set in local.json (never in git: the repo is public), e.g.
+   * { "<code>": { "qty": 1 } } — the code is typed on the payment screen; qty = sheets printed. Empty = no coupon button.
+   */
+  coupons: Record<string, { qty?: number }>
   currency: string
   timeoutsSec: {
     selectPayment: number
@@ -143,6 +148,12 @@ export function validateConfig(c: BoothConfig): string[] {
 
   if (c.share.baseUrl && !/^https?:\/\//.test(c.share.baseUrl)) errors.push('share.baseUrl must start with https://')
   if (c.share.baseUrl && !c.share.key) errors.push('share.key must be set in local.json when share.baseUrl is set')
+
+  for (const [code, cp] of Object.entries(c.coupons ?? {})) {
+    if (!/^[A-Za-z0-9]{1,20}$/.test(code)) errors.push(`coupons: code "${code}" may only be letters and digits, 1-20`)
+    const q = cp?.qty ?? 1
+    if (!Number.isInteger(q) || q < 1 || q > 10) errors.push(`coupons["${code}"].qty must be an integer 1-10`)
+  }
 
   const qtys = Object.keys(c.prices)
   if (qtys.length === 0) errors.push('prices must have at least one entry')

@@ -12,6 +12,7 @@ export type StateName =
   | 'DeviceError'
   | 'SelectPayment'
   | 'SelectQty'
+  | 'EnterCoupon'
   | 'CreatingCharge'
   | 'WaitPayment'
   | 'ConfirmCancel'
@@ -101,6 +102,10 @@ export interface Snapshot {
   }
   /** true when the payment provider is the mock (shows dev-only "simulate paid") */
   devPayment: boolean
+  /** DEC-045: the booth has coupon codes (the coupon button works) */
+  couponEnabled: boolean
+  /** DEC-045: why the last code was not taken */
+  couponError: string | null
 }
 
 export type UiEvent =
@@ -108,6 +113,8 @@ export type UiEvent =
   | { type: 'ACTIVITY' }
   | { type: 'BACK' }
   | { type: 'CHOOSE_PROMPTPAY' }
+  | { type: 'CHOOSE_COUPON' }
+  | { type: 'SUBMIT_COUPON'; code: string }
   | { type: 'SELECT_QTY'; qty: number }
   | { type: 'CANCEL_REQUEST' }
   | { type: 'CONFIRM_CANCEL' }

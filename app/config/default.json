@@ -3,6 +3,7 @@
   "boothName": "Photobooth",
   "window": { "fullscreen": false, "kiosk": false, "width": 1280, "height": 720 },
   "prices": { "1": 130, "2": 250, "3": 375, "4": 500 },
+  "coupons": {},
   "currency": "THB",
   "timeoutsSec": {
     "selectPayment": 30,

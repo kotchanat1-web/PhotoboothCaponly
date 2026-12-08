@@ -10,6 +10,8 @@ export const t = {
   promptpay: 'PromptPay QR',
   coupon: 'คูปอง',
   comingSoon: '(เร็วๆ นี้)',
+  enterCoupon: 'ใส่รหัสคูปอง',
+  ok: 'ตกลง',
   chooseQty: 'เลือกจำนวนรูปที่พิมพ์',
   sheets: 'ใบ',
   baht: 'บาท',

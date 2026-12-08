@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { Snapshot } from '../../../shared/types'
 import { t } from '../strings'
 import { formatMoney, send, TimeoutBadge, useRemaining } from './common'
@@ -10,9 +11,11 @@ export function SelectPayment({ s }: { s: Snapshot }) {
         <button className="big" onClick={() => send({ type: 'CHOOSE_PROMPTPAY' })}>
           {t.promptpay}
         </button>
-        <button className="big" disabled title="PAY-4 — M2">
-          {t.coupon} {t.comingSoon}
-        </button>
+        {s.couponEnabled && (
+          <button className="big" onClick={() => send({ type: 'CHOOSE_COUPON' })}>
+            {t.coupon}
+          </button>
+        )}
       </div>
       <button className="link" onClick={() => send({ type: 'BACK' })}>
         {t.back}
@@ -116,6 +119,45 @@ export function ConfirmCancel({ s }: { s: Snapshot }) {
         </button>
       )}
       <TimeoutBadge deadline={s.deadline} label={t.qrExpiresIn} />
+    </div>
+  )
+}
+
+/** DEC-045: the customer types the coupon code on a number pad (a kiosk has no keyboard) */
+export function EnterCoupon({ s }: { s: Snapshot }) {
+  const [code, setCode] = useState('')
+  const [sent, setSent] = useState(false)
+  const press = (k: string) => {
+    setSent(false)
+    setCode((c) => (k === 'del' ? c.slice(0, -1) : c.length < 20 ? c + k : c))
+  }
+  const submit = () => {
+    if (!code) return
+    setSent(true)
+    send({ type: 'SUBMIT_COUPON', code })
+  }
+  return (
+    <div className="screen">
+      <h1>{t.enterCoupon}</h1>
+      <div className="coupon-code">{code || ' '}</div>
+      {sent && s.couponError && <div className="coupon-error">{s.couponError}</div>}
+      <div className="keypad">
+        {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'ok'].map((k) =>
+          k === 'ok' ? (
+            <button key={k} className="ok" disabled={!code} onClick={submit}>
+              {t.ok}
+            </button>
+          ) : (
+            <button key={k} onClick={() => press(k)}>
+              {k === 'del' ? '⌫' : k}
+            </button>
+          )
+        )}
+      </div>
+      <button className="link" onClick={() => send({ type: 'BACK' })}>
+        {t.back}
+      </button>
+      <TimeoutBadge deadline={s.deadline} />
     </div>
   )
 }

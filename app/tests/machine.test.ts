@@ -627,3 +627,57 @@ describe('retake (CAM-5)', () => {
     expect(ctx.store.canceled).toEqual(['03-r1.jpg'])
   })
 })
+
+describe('DEC-045 coupon codes (kiosk)', () => {
+  async function toCoupon(ctx: ReturnType<typeof setup>) {
+    await ctx.m.start()
+    ctx.m.dispatch({ type: 'TOUCH' })
+    await tick()
+    ctx.m.dispatch({ type: 'CHOOSE_COUPON' })
+    await tick()
+  }
+
+  it('no codes set → no coupon button, choosing it does nothing', async () => {
+    const ctx = setup({ mode: 'kiosk' })
+    await toCoupon(ctx)
+    expect(ctx.m.snapshot.couponEnabled).toBe(false)
+    expect(ctx.m.snapshot.state).toBe('SelectPayment')
+  })
+
+  it('wrong code → says so and stays; right code → paid, free, qty of the coupon, no QR', async () => {
+    const ctx = setup({ mode: 'kiosk', coupons: { '5555': {}, ABC9: { qty: 2 } } })
+    await toCoupon(ctx)
+    expect(ctx.m.snapshot.state).toBe('EnterCoupon')
+    ctx.m.dispatch({ type: 'SUBMIT_COUPON', code: '1234' })
+    await tick()
+    expect(ctx.m.snapshot.state).toBe('EnterCoupon')
+    expect(ctx.m.snapshot.couponError).toBe('รหัสไม่ถูกต้อง')
+    ctx.m.dispatch({ type: 'SUBMIT_COUPON', code: ' 5555 ' })
+    await tick()
+    expect(ctx.m.snapshot.state).toBe('SelectTemplate')
+    expect(ctx.m.snapshot.payment).toBeNull()
+    expect(ctx.relay.state.get(3)).toBe(true) // CH3 paid light
+    expect(ctx.store.records.at(-1)!.payment).toMatchObject({ provider: 'coupon', amount: 0, qty: 1, status: 'paid' })
+    // the code itself is never logged
+    expect(JSON.stringify(ctx.logger.entries.filter((e) => e.event !== 'relay.set'))).not.toContain('5555')
+  })
+
+  it('a coupon for 2 sheets prints 2', async () => {
+    const ctx = setup({ mode: 'kiosk', coupons: { ABC9: { qty: 2 } } })
+    await toCoupon(ctx)
+    ctx.m.dispatch({ type: 'SUBMIT_COUPON', code: 'ABC9' })
+    await tick()
+    expect(ctx.m.snapshot.state).toBe('SelectTemplate')
+    expect(ctx.store.records.at(-1)!.payment).toMatchObject({ amount: 0, qty: 2 })
+  })
+
+  it('back → payment choice; no code typed for a while → session ends', async () => {
+    const ctx = setup({ mode: 'kiosk', coupons: { '5555': {} } })
+    await toCoupon(ctx)
+    ctx.m.dispatch({ type: 'BACK' })
+    expect(ctx.m.snapshot.state).toBe('SelectPayment')
+    ctx.m.dispatch({ type: 'CHOOSE_COUPON' })
+    await tick(ctx.config.timeoutsSec.selectPayment * 1000 + 10)
+    expect(ctx.m.snapshot.state).toBe('Idle')
+  })
+})

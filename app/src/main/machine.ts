@@ -38,7 +38,7 @@ export interface MachineDeps {
   sleep?: (ms: number) => Promise<void>
 }
 
-const PRE_PAYMENT: StateName[] = ['SelectPayment', 'SelectQty']
+const PRE_PAYMENT: StateName[] = ['SelectPayment', 'SelectQty', 'EnterCoupon']
 /** DEC-041: how long before the shot the camera is told to focus */
 const FOCUS_LEAD_MS = 2000
 
@@ -102,7 +102,9 @@ export class BoothMachine {
         rotation: c.camera.rotation as 0 | 90 | 180 | 270,
         webcam: { ...c.camera.webcam }
       },
-      devPayment: d.payment.id === 'mock'
+      devPayment: d.payment.id === 'mock',
+      couponEnabled: Object.keys(c.coupons ?? {}).length > 0,
+      couponError: null
     }
     d.payment.onPaid((chargeId) => this.onPaid(chargeId))
   }
@@ -162,7 +164,14 @@ export class BoothMachine {
         break
       case 'SelectPayment':
         if (ev.type === 'CHOOSE_PROMPTPAY') this.enter('SelectQty')
-        else if (ev.type === 'BACK') this.endSession('cancelled', 'customer left at payment selection')
+        else if (ev.type === 'CHOOSE_COUPON' && this.snap.couponEnabled) {
+          this.snap = { ...this.snap, couponError: null }
+          this.enter('EnterCoupon')
+        } else if (ev.type === 'BACK') this.endSession('cancelled', 'customer left at payment selection')
+        break
+      case 'EnterCoupon':
+        if (ev.type === 'SUBMIT_COUPON') void this.useCoupon(ev.code)
+        else if (ev.type === 'BACK') this.enter('SelectPayment')
         break
       case 'SelectQty':
         if (ev.type === 'SELECT_QTY') void this.createCharge(ev.qty)
@@ -342,6 +351,33 @@ export class BoothMachine {
     this.d.logger.log('error', 'device.not_ready', { code, message })
     this.snap = { ...this.snap, error: { code, message, paid: false } }
     this.enter('DeviceError')
+  }
+
+  /** DEC-045: a free coupon code from local.json; right → paid (amount 0), wrong → say so and stay */
+  private async useCoupon(code: string): Promise<void> {
+    const key = String(code).trim()
+    const cp = Object.prototype.hasOwnProperty.call(this.d.config.coupons ?? {}, key) ? this.d.config.coupons[key] : undefined
+    if (!cp) {
+      this.d.logger.log('info', 'payment.coupon_wrong', { length: key.length })
+      this.snap = { ...this.snap, couponError: 'รหัสไม่ถูกต้อง' }
+      this.emit()
+      return
+    }
+    const rec = this.record
+    if (!rec) return this.fail('NO_SESSION', 'ไม่มี session', false)
+    const epoch = this.epoch
+    // BR-01: as before a QR — the camera and printer must be ready before the session counts as paid
+    const notReady = await this.devicesProblem()
+    if (epoch !== this.epoch || this.snap.state !== 'EnterCoupon') return
+    if (notReady) return this.fail(notReady.code, notReady.message, false)
+    const qty = cp.qty ?? 1
+    rec.payment = { provider: 'coupon', chargeId: `coupon-${rec.sessionId}`, qty, amount: 0, status: 'paid' }
+    rec.status = 'paid'
+    // the code itself is not logged
+    this.note('payment.coupon', `qty=${qty}`)
+    void this.relay('paid', true)
+    this.snap = { ...this.snap, couponError: null }
+    this.enter('SelectTemplate')
   }
 
   private async createCharge(qty: number): Promise<void> {
@@ -594,6 +630,7 @@ export class BoothMachine {
     const map: Partial<Record<StateName, number>> = {
       SelectPayment: t.selectPayment,
       SelectQty: t.selectQty,
+      EnterCoupon: t.selectPayment,
       CreatingCharge: t.creatingCharge,
       ConfirmCancel: t.confirmCancel,
       SelectTemplate: t.selectTemplate,
@@ -651,6 +688,7 @@ export class BoothMachine {
     switch (state) {
       case 'SelectPayment':
       case 'SelectQty':
+      case 'EnterCoupon':
         return this.endSession('cancelled', `timeout at ${state}`)
       case 'CreatingCharge':
         return this.fail('PAYMENT_CREATE_TIMEOUT', 'สร้าง QR ไม่ทันเวลา', false)

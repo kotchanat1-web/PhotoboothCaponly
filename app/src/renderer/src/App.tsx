@@ -3,7 +3,7 @@ import type { Snapshot } from '../../shared/types'
 import { closeWebcam, grabFrame, probeWebcam, setCameraConfig } from './liveview'
 import { CaptureStage, Instruction } from './screens/Capture'
 import { send } from './screens/common'
-import { ConfirmCancel, CreatingCharge, SelectPayment, SelectQty, WaitPayment } from './screens/Payment'
+import { ConfirmCancel, CreatingCharge, EnterCoupon, SelectPayment, SelectQty, WaitPayment } from './screens/Payment'
 import { CheckDevices, Composing, DeviceError, ErrorScreen, Idle, Printing, RecoverCamera, ShowQR } from './screens/Status'
 import { SelectFilter } from './screens/Filter'
 import { SelectTemplate } from './screens/Template'
@@ -46,6 +46,8 @@ function render(s: Snapshot) {
       return <SelectPayment s={s} />
     case 'SelectQty':
       return <SelectQty s={s} />
+    case 'EnterCoupon':
+      return <EnterCoupon s={s} />
     case 'CreatingCharge':
       return <CreatingCharge />
     case 'WaitPayment':
