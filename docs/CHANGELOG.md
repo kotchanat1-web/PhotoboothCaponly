@@ -7,7 +7,8 @@
 - อ้างอิง: DEC-047, PRD v1.30 ADM-2/ADM-4
 - ไฟล์ที่แก้: server — ใหม่ `migrations/0004_monitor.sql` (`booth_status.metrics`, `booth_problems`, `booth_alert_settings`), `src/alerts.ts` (`alertsAllowed`, ประวัติปัญหา, ตัวเลขเครื่อง, ไม่แจ้งนอกเวลา/ปิดชั่วคราว), `src/admin.ts` (`dayRange`, รายงานเลือกวัน/เครื่อง, `boothList`, `problemHistory`, `saveAlertSettings`, POST กันเว็บอื่น), `src/adminPage.ts` (เขียนใหม่ทั้งหน้า), ใหม่ `test/monitor.test.ts` (+8); app — ใหม่ `main/machineStats.ts`, `main/reporter.ts` (`metrics`), `main/booth.ts` (ส่งตัวเลขเครื่อง + ตรวจ `DISK`), tests (+3), `package.json` (0.17.0), PRD, docs
 - ทดสอบ: server 43/43 ✅, app 318/318 ✅ (exit code), `tsc` ทั้งสองฝั่ง ✅; เปิด `wrangler dev --local` กับข้อมูลตัวอย่าง (ไม่ใช่ข้อมูลจริง) ดูครบทุกหน้า: สถานะเครื่อง, ประวัติปัญหา, แจ้งเตือน LINE (กดบันทึก → ค่าเปลี่ยน ✅), สรุปรายวันแยกตามเครื่อง ✅
-- ⏳ ยังไม่ได้ทดสอบ: deploy จริง (ต้อง `d1 migrations apply --remote` ก่อน deploy), ตู้จริงส่งตัวเลขเครื่องเข้า server จริง, LINE จริงตามเวลาเปิด-ปิด, หน้าจอมือถือ (ดูแค่จอแคบในเบราว์เซอร์)
+- Deploy: 2026-12-08 ตาม User สั่ง "Deploy เลย" — `d1 migrations apply --remote` (0004 ✅) แล้ว `wrangler deploy` ✅; `/admin` ไม่มีรหัส = 401 ✅
+- ⏳ ยังไม่ได้ทดสอบ: ตู้จริงส่งตัวเลขเครื่องเข้า server จริง, LINE จริงตามเวลาเปิด-ปิด, หน้าจอมือถือ (ดูแค่จอแคบในเบราว์เซอร์)
 - อนุมัติโดย: User
 
 ### CHG-042 | 2026-12-08 | เลือกโหมดตอนเปิดโปรแกรม + แต่งรูปคงที่ทั้งงาน Event (0.16.0)
