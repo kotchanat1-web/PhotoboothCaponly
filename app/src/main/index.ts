@@ -5,7 +5,7 @@ import { basename, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { formatQueue, type EventSwitch, type ExposureKey, type PrintSize, type StudioCommand, type StudioState, type SwitchAction } from '../shared/studio'
 import { parseEdit } from '../shared/edit'
-import type { Snapshot, UiEvent } from '../shared/types'
+import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettings, type Snapshot, type UiEvent } from '../shared/types'
 import { loadConfig, type BoothConfig } from './config'
 import type { CameraDriver, CameraStatus } from './drivers/camera'
 import { BuiltinCamera } from './drivers/camera/builtin'
@@ -37,6 +37,7 @@ import { ALL_PHOTOS_LINES, renderSign } from './studio/sign'
 import { Studio } from './studio/studio'
 import { Tether } from './studio/tether'
 import { loadTemplates } from './templates'
+import { blend, gainFor, loadGain, meanBrightness, saveGain } from './liveBrightness'
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'booth', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
@@ -146,10 +147,46 @@ const boothShare = new BoothShare({
   logger
 })
 
+// DEC-040: the live view frame just before a shot vs the photo → how much to brighten the live view on screen
+const gainFile = join(dataDir, 'liveview-brightness.json')
+let onGain: (g: number) => void = () => undefined
+let lastGain: number | null = existsSync(gainFile) ? loadGain(gainFile) : null
+async function liveFrame(): Promise<Buffer> {
+  if (builtin) return builtin.frame()
+  const r = await net.fetch(`${digicam!.liveViewUrl}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(1500) })
+  if (!r.ok) throw new Error(`live view ${r.status}`)
+  return Buffer.from(await r.arrayBuffer())
+}
+function matchingLiveView(cam: CameraDriver): CameraDriver {
+  return {
+    id: cam.id,
+    liveViewSource: cam.liveViewSource,
+    detect: () => cam.detect(),
+    recover: cam.recover && (() => cam.recover!()),
+    capture: async (dest: string) => {
+      const before = await liveFrame().catch(() => null)
+      await cam.capture(dest)
+      if (!before) return
+      // after the shot, so the round does not wait for it
+      void Promise.all([meanBrightness(before), meanBrightness(dest)])
+        .then(([live, photo]) => {
+          const measured = gainFor(live, photo)
+          const g = measured === null ? null : (lastGain = blend(lastGain, measured))
+          logger.log('info', 'liveview.brightness', { live: Math.round(live), photo: Math.round(photo), measured, gain: g })
+          if (g !== null) {
+            saveGain(gainFile, g)
+            onGain(g)
+          }
+        })
+        .catch((e) => logger.log('warn', 'liveview.brightness_failed', { error: String(e) }))
+    }
+  }
+}
+
 function createMachine(payment: PaymentProvider): BoothMachine {
+  const dslr = builtin ?? digicam
   const camera: CameraDriver =
-    builtin ??
-    digicam ??
+    (dslr && matchingLiveView(dslr)) ??
     new FrameCamera(
       config.camera.driver as 'mock' | 'webcam',
       // 10 s: a lost webcam stream is reopened before grabbing (ISS-007)
@@ -468,6 +505,10 @@ async function main(): Promise<void> {
 
   const payment = createPayment()
   const machine = createMachine(payment)
+  if (builtin ?? digicam) {
+    machine.setLiveViewBrightness(loadGain(gainFile))
+    onGain = (g) => machine.setLiveViewBrightness(g)
+  }
   // DEC-036: an event shows the live view to the guests on a second screen (HDMI); the notebook only controls.
   // The camera then lives in the guest window (webcam frames, clips). No second screen = the notebook shows it.
   const guest = config.mode === 'event' ? openGuestWindow() : null
@@ -480,6 +521,29 @@ async function main(): Promise<void> {
     ipcMain.handle('event:rename', (_e, name: string) => boothShare.renameEvent(String(name)))
     ipcMain.handle('event:new', (_e, name: string) => boothShare.newEvent(String(name)))
     ipcMain.handle('event:hide', (_e, id: string, hidden: boolean) => boothShare.setHidden(String(id), hidden === true))
+    // DEC-039: Shutter / F / ISO / WB of the DSLR from the notebook; null = no DSLR (webcam or mock)
+    const dslr = builtin ?? digicam
+    ipcMain.handle('event:camera', async (): Promise<{ settings: CameraSettings; error?: string } | null> => {
+      if (!dslr?.settings) return null
+      try {
+        return { settings: await dslr.settings() }
+      } catch (e) {
+        return { settings: {}, error: e instanceof Error ? e.message : String(e) }
+      }
+    })
+    ipcMain.handle('event:camera-set', async (_e, key: unknown, value: unknown): Promise<string | null> => {
+      if (!dslr?.setSetting || !CAMERA_SETTINGS.includes(key as CameraSettingKey) || typeof value !== 'string') return 'ตั้งค่านี้ไม่ได้'
+      if (machine.snapshot.state === 'Countdown' || machine.snapshot.state === 'Shooting') return 'รอถ่ายรูปนี้เสร็จก่อน'
+      try {
+        await dslr.setSetting(key as string, value)
+        logger.log('info', 'camera.exposure_set', { key, value })
+        return null
+      } catch (e) {
+        const why = e instanceof Error ? e.message : String(e)
+        logger.log('warn', 'camera.exposure_failed', { key, value, why })
+        return `กล้องไม่รับค่านี้: ${why}`
+      }
+    })
     ipcMain.handle('event:sign', async () => {
       const ev = boothShare.event
       if (!ev?.link) return 'ยังไม่ได้ตั้งเว็บรับรูป (share.baseUrl / studio.share.baseUrl)'

@@ -22,6 +22,10 @@ export interface CameraDriver {
   capture(destPath: string): Promise<void>
   /** Last resort after a failed shot: reset whatever sits between us and the camera, then report (DEC-026). */
   recover?(): Promise<CameraStatus>
+  /** DEC-039: current exposure and the values the camera offers (DSLR drivers) */
+  settings?(): Promise<Record<string, { value: string; values: string[] }>>
+  /** DEC-039: set one exposure value on the camera; throws with the reason */
+  setSetting?(key: string, value: string): Promise<void>
 }
 
 /** Supplies one JPEG frame (from the live view shown in the UI). */

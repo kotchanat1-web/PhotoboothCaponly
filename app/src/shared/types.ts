@@ -94,6 +94,8 @@ export interface Snapshot {
     /** camera mounting rotation, applied to webcam frames (display + capture) */
     rotation: 0 | 90 | 180 | 270
     webcam: { deviceLabel: string; idealWidth: number; idealHeight: number }
+    /** DEC-040: brighten / darken the DSLR live view on screen so it looks like the photo; 1 = as it comes */
+    brightness?: number
   }
   /** true when the payment provider is the mock (shows dev-only "simulate paid") */
   devPayment: boolean
@@ -130,6 +132,12 @@ export interface EventInfo {
   guestScreen: boolean
   rounds: { id: string; print: string; hidden: boolean; online: boolean }[]
 }
+
+/** DEC-039: what the operator can set on the DSLR from the event screen */
+export const CAMERA_SETTINGS = ['shutterspeed', 'aperture', 'iso', 'whitebalance'] as const
+export type CameraSettingKey = (typeof CAMERA_SETTINGS)[number]
+/** a key the camera does not let us set right now (e.g. not in M) is left out */
+export type CameraSettings = Partial<Record<CameraSettingKey, { value: string; values: string[] }>>
 
 /** Requests main sends to the renderer (camera frames come from the live view in the UI). */
 export type RpcMethod = 'camera:probe' | 'camera:grab'

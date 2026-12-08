@@ -298,5 +298,5 @@ export function LiveView({ cfg }: { cfg: LiveViewConfig }) {
     }
   }, [cfg.source])
 
-  return <canvas ref={canvasRef} className="liveview" style={{ transform: cfg.mirror ? 'scaleX(-1)' : undefined }} />
+  return <canvas ref={canvasRef} className="liveview" style={{ transform: cfg.mirror ? 'scaleX(-1)' : undefined, filter: cfg.source === 'digicam' && cfg.brightness && cfg.brightness !== 1 ? `brightness(${cfg.brightness})` : undefined }} />
 }

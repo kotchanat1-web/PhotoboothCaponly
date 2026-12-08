@@ -765,6 +765,13 @@ export class BoothMachine {
     }
   }
 
+  /** DEC-040: measured at a shot, by main */
+  setLiveViewBrightness(brightness: number): void {
+    if (this.snap.liveView.brightness === brightness) return
+    this.snap = { ...this.snap, liveView: { ...this.snap.liveView, brightness } }
+    this.emit()
+  }
+
   private emit(): void {
     for (const l of this.listeners) l(this.snap)
   }

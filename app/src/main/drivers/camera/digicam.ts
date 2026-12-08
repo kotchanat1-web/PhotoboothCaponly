@@ -198,6 +198,23 @@ export class DigicamCamera implements CameraDriver {
     return { ready: true, model: 'digiCamControl', exposure }
   }
 
+  /** DEC-039: what each exposure setting is now and may be (a setting the camera does not offer now is left out) */
+  async settings(): Promise<Record<string, { value: string; values: string[] }>> {
+    const out: Record<string, { value: string; values: string[] }> = {}
+    for (const key of EXPOSURE_KEYS) {
+      const values = await this.list(key).catch(() => [] as string[])
+      const value = (await this.slc('get', key).catch(() => '')).trim()
+      if (values.length && value) out[key] = { value, values }
+    }
+    return out
+  }
+
+  async setSetting(key: string, value: string): Promise<void> {
+    const reply = await this.slc('set', key, value)
+    if (reply !== 'OK') throw new Error(reply)
+    keepChoice(this.opts, key, value)
+  }
+
   /** CAM-4: shoot on the DSLR, wait for digiCamControl to save the JPEG, move it to destPath. */
   async capture(destPath: string): Promise<void> {
     const dir = dirname(destPath)
@@ -282,4 +299,10 @@ function errText(e: unknown): string {
 /** "1/125", "1/4000", "0.5", "30s", "30\"", "Bulb" */
 export function looksLikeShutter(v: string): boolean {
   return /^(bulb|\d+(\.\d+)?(\/\d+)?\s*(s|")?)$/i.test(v.trim())
+}
+
+/** DEC-039: a value set in local.json is put back on the camera every round: make it the one just chosen */
+export function keepChoice(o: { exposure: DigicamExposure }, key: string, value: string): void {
+  const k = key as keyof DigicamExposure
+  if (o.exposure[k]?.trim()) o.exposure = { ...o.exposure, [k]: value }
 }

@@ -1,5 +1,5 @@
 import type { CameraProgram } from './cameraProgram'
-import { EXPOSURE_KEYS, type DigicamExposure } from './digicam'
+import { EXPOSURE_KEYS, keepChoice, type DigicamExposure } from './digicam'
 import type { CameraDriver, CameraStatus } from './index'
 
 export interface BuiltinOptions {
@@ -55,6 +55,15 @@ export class BuiltinCamera implements CameraDriver {
 
   async frame(): Promise<Buffer> {
     return Buffer.from(await this.o.program.request<string>('frame', {}, 3000), 'base64')
+  }
+
+  async settings(): Promise<Record<string, { value: string; values: string[] }>> {
+    return (await this.o.program.look())?.exposure ?? {}
+  }
+
+  async setSetting(key: string, value: string): Promise<void> {
+    await this.o.program.request('set', { key, value })
+    keepChoice(this.o, key, value)
   }
 
   /** A paid customer is waiting: a new camera program, then wait for the camera. */

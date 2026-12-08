@@ -2,6 +2,14 @@
 
 > รายการใหม่อยู่บนสุด (RULES หัวข้อ 11)
 
+### CHG-035 | 2026-12-08 | ปรับค่ากล้องจากโปรแกรม + ไลฟ์วิวสว่างเท่ารูปจริง (0.11.0)
+- คำขอ: "สามารถปรับ F speed shutter white balance ได้มั้ย ทำให้ปรับได้ที่ Soft ware เรา" + "ทำไมภาพ Live view มันมืด ปรับให้เหมทอนหลังถ่ายตั้งแต่ live view ได้มั้ย"
+- อ้างอิง: DEC-039, DEC-040, PRD v1.24 MODE-9
+- ไฟล์ที่แก้: `shared/types.ts` (`CameraSettings`, `liveView.brightness`), `drivers/camera/index.ts|digicam.ts|builtin.ts` (`settings()`, `setSetting()`, `keepChoice`), `main/liveBrightness.ts` (ใหม่), `main/index.ts` (IPC `event:camera`, `event:camera-set`; ห่อกล้องวัดความสว่างตอนถ่าย), `machine.ts` (`setLiveViewBrightness`), `preload`, `event/EventApp.tsx` + `event.css` (แถบค่ากล้อง), `renderer/liveview.tsx` (`brightness()`), `tests/cameraSettings.test.ts` (ใหม่ 5 ข้อ), `package.json` (0.11.0), PRD, docs
+- ทดสอบ: 290/290 ✅, `tsc` ✅; **D7100 + ตัวคุมกล้องของเรา**: อ่าน ISO (100…Hi 2) และ WB (Auto, Daylight, …) ได้, ตั้ง ISO 200 แล้วกล้องเปลี่ยนจริง แล้วตั้งกลับ 100 ✅; Shutter/F ไม่ขึ้นเพราะกล้องไม่ได้อยู่โหมด M (แสดงข้อความบอก) ✅; ไลฟ์วิว: วัดได้ตัวคูณ ~3.8 ภาพหน้าจอหลังปรับสว่างใกล้รูปจริง, ค่าจำไว้หลังเปิดโปรแกรมใหม่ ✅
+- ⏳ ยังไม่ได้ทดสอบ: ตั้ง Shutter/F จริง (ต้องหมุนกล้องเป็น M), ไดรเวอร์ digicam กับแถบค่ากล้องบนกล้องจริง (ทดสอบแค่กับ builtin), จอแขกบนจอที่สอง
+- อนุมัติโดย: User
+
 ### CHG-034 | 2026-12-08 | ทดสอบตัวคุมกล้องของเรา (builtin) กับ Nikon D7100 จริง
 - คำขอ: "เราทำโปรแกรมคุมกล้องของเราเองเลยไม่ได้หรอ" → "ลองเลย"
 - อ้างอิง: DEC-027, DEC-036

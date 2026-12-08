@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { EventInfo, Snapshot, TemplateInfo } from '../../../shared/types'
+import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettings, type EventInfo, type Snapshot, type TemplateInfo } from '../../../shared/types'
 import { grabFrame, LiveView, probeWebcam, setCameraConfig } from '../liveview'
 import { send, useRemaining } from '../screens/common'
 import './event.css'
@@ -133,10 +133,59 @@ function Operator({ s, info, reload }: { s: Snapshot; info: EventInfo; reload: (
           </div>
         )}
         <div className="ev-main">
+          <CameraBar s={s} />
           <Controls s={s} primary={primary} />
         </div>
         <Rounds info={info} reload={reload} />
       </div>
+    </div>
+  )
+}
+
+// DEC-039: the DSLR's exposure, set from here. Read again now and then: someone may turn a dial on the camera.
+const SETTING_LABEL: Record<CameraSettingKey, string> = { shutterspeed: 'Shutter', aperture: 'F', iso: 'ISO', whitebalance: 'WB' }
+
+function CameraBar({ s }: { s: Snapshot }) {
+  const [cam, setCam] = useState<{ settings: CameraSettings; error?: string } | null | undefined>(undefined)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const shooting = s.state === 'Countdown' || s.state === 'Shooting' || s.state === 'CheckDevices' || s.state === 'RecoverCamera'
+  const load = () => void window.booth.event.camera().then(setCam)
+  useEffect(() => {
+    if (shooting) return
+    load()
+    const id = setInterval(() => !busy && load(), 5000)
+    return () => clearInterval(id)
+  }, [shooting, busy])
+
+  if (cam === null) return null // webcam / mock: nothing to set
+  const set = async (key: CameraSettingKey, value: string) => {
+    setBusy(true)
+    setNote(await window.booth.event.setCamera(key, value))
+    // the camera takes a moment to apply it
+    await new Promise((r) => setTimeout(r, 400))
+    await window.booth.event.camera().then(setCam)
+    setBusy(false)
+  }
+  const settings = cam?.settings ?? {}
+  const locked = cam && !cam.error && (!settings.shutterspeed || !settings.aperture)
+  return (
+    <div className="ev-camset">
+      {CAMERA_SETTINGS.map((k) => {
+        const e = settings[k]
+        return (
+          <label key={k}>
+            <span>{SETTING_LABEL[k]}</span>
+            <select disabled={!e || busy || shooting} value={e?.value ?? ''} onChange={(ev) => void set(k, ev.target.value)}>
+              {e ? (e.values.includes(e.value) ? e.values : [e.value, ...e.values]).map((v) => <option key={v}>{v}</option>) : <option value="">—</option>}
+            </select>
+          </label>
+        )
+      })}
+      {cam === undefined && <span className="ev-note">กำลังอ่านค่ากล้อง</span>}
+      {cam?.error && <span className="ev-note">อ่านค่ากล้องไม่ได้: {cam.error}</span>}
+      {locked && <span className="ev-note">ปรับ Shutter / F ได้เมื่อหมุนวงแหวนโหมดบนกล้องเป็น M</span>}
+      {note && <span className="ev-note">{note}</span>}
     </div>
   )
 }
