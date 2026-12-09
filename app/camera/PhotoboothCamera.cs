@@ -128,17 +128,28 @@ static class Program
         if (code < 0xD000 || code > 0xDFFF) throw new Exception("only vendor settings 0xD000-0xDFFF");
         var m = NeedCamera() as BaseMTPCamera;
         if (m == null) throw new Exception("not a PTP camera");
+        long written = -1;
         if (value.HasValue)
         {
             if (value.Value < 0 || value.Value > 255) throw new Exception("value 0-255");
-            m.SetProperty(0x1016, new[] { (byte)value.Value }, (uint)code);
+            // like the aperture (DEC-043): a Nikon ignores setting changes while live view runs; it starts again with the next frame
+            StopLive(m);
+            Thread.Sleep(300);
+            // straight to the device, so the camera's answer is known (SetProperty of the library keeps it to itself)
+            var field = typeof(BaseMTPCamera).GetField("StillImageDevice", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+            var dev = field == null ? null : field.GetValue(m);
+            var write = dev == null ? null : dev.GetType().GetMethod("ExecuteWriteData", new[] { typeof(uint), typeof(byte[]), typeof(uint[]) });
+            if (write == null) throw new Exception("cannot write to this camera");
+            written = Convert.ToInt64(write.Invoke(dev, new object[] { 0x1016u, new[] { (byte)value.Value }, new uint[] { (uint)code } }));
+            Thread.Sleep(200);
         }
         var desc = m.ExecuteReadDataEx(0x1014, (uint)code);
         var now = m.ExecuteReadDataEx(0x1015, (uint)code);
         Func<byte[], string> hex = b => b == null ? null : BitConverter.ToString(b.Take(64).ToArray());
         return new Dictionary<string, object> {
             { "desc", hex(desc.Data) }, { "descError", (long)desc.ErrorCode },
-            { "value", hex(now.Data) }, { "valueError", (long)now.ErrorCode }
+            { "value", hex(now.Data) }, { "valueError", (long)now.ErrorCode },
+            { "written", written }
         };
     }
 
