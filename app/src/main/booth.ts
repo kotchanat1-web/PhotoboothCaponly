@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, screen, session, shell, systemPreferences } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, session, shell, systemPreferences } from 'electron'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { basename, join, resolve, sep } from 'node:path'
@@ -7,6 +7,8 @@ import { formatQueue, type EventSwitch, type ExposureKey, type PrintSize, type S
 import { parseEdit } from '../shared/edit'
 import { CAMERA_SETTINGS, type CameraSettingKey, type CameraSettings, type CameraSettingsInfo, type LiveLook, type TestShot, type Snapshot, type UiEvent } from '../shared/types'
 import { loadConfig, type BoothConfig } from './config'
+import { Graphics, patchLocalConfig, recentPrints, serialPorts } from './kiosk'
+import { GRAPHIC_KEYS, type GraphicKey, type KioskSettings } from '../shared/kiosk'
 import { modeFromEnv } from './modeChoice'
 import type { CameraDriver, CameraStatus } from './drivers/camera'
 import { BuiltinCamera } from './drivers/camera/builtin'
@@ -128,6 +130,8 @@ const faceExe = app.isPackaged ? join(process.resourcesPath, 'face', 'Photobooth
 const editor = new PhotoEditor(looks, new FaceFinder(faceExe, logger), { highlights: config.edit.highlights })
 
 const switches = createSwitches(config.relay, logger)
+// DEC-055: the kiosk's own pictures, picked in the settings window
+const graphics = new Graphics(join(dataDir, 'graphics'))
 
 function createPayment(): PaymentProvider {
   if (config.payment.provider !== 'server') return new MockPaymentProvider({ autoPaySec: config.payment.mock.autoPaySec })
@@ -501,6 +505,10 @@ async function main(): Promise<void> {
         .then((r) => new Response(r.body, { status: r.status, headers: LIVE_HEADERS }))
         .catch(() => notFound())
     }
+    if (u.host === 'graphic') {
+      const f = GRAPHIC_KEYS.includes(parts[0] as GraphicKey) ? graphics.file(parts[0] as GraphicKey) : null
+      return f ? net.fetch(pathToFileURL(f).toString()) : notFound()
+    }
     if (u.host === 'studio') {
       const p = studio?.filePath(parts[0] ?? '', (parts[1] ?? '').replace(/\.jpg$/, ''))
       return p ? net.fetch(pathToFileURL(p).toString()) : notFound()
@@ -863,6 +871,7 @@ async function main(): Promise<void> {
     })
   }
   machine.subscribe(push)
+  if (config.mode === 'kiosk') kioskStaff(win, machine, loadInto)
   ipcMain.handle('booth:get-snapshot', () => machine.snapshot)
   ipcMain.on('booth:event', (_e, ev: UiEvent) => machine.dispatch(ev))
   // DEC-035: the live view of one countdown; a retake writes the same file again
@@ -938,6 +947,180 @@ async function main(): Promise<void> {
     })
     win.on('session-end', () => void reporter.close()) // Windows is shutting down
   }
+}
+
+/**
+ * DEC-055: a right click with the mouse (touch never opens it) gives staff settings, print again and close,
+ * like the old booth program. Settings are written to local.json and used after a restart; pictures change at once.
+ */
+function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: BrowserWindow, hash?: string) => Promise<void>): void {
+  let settingsWin: BrowserWindow | null = null
+  const openSettings = (tab: string) => {
+    if (settingsWin && !settingsWin.isDestroyed()) {
+      settingsWin.webContents.send('settings:tab', tab)
+      settingsWin.focus()
+      return
+    }
+    settingsWin = new BrowserWindow({
+      parent: win,
+      width: 820,
+      height: 720,
+      title: 'ตั้งค่า',
+      alwaysOnTop: true,
+      autoHideMenuBar: true,
+      backgroundColor: '#f4f1ea',
+      webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: false }
+    })
+    settingsWin.on('closed', () => (settingsWin = null))
+    void loadInto(settingsWin, `settings/${tab}`)
+  }
+  const free = () => ['Idle', 'DeviceError', 'Error'].includes(machine.snapshot.state)
+  const quitAsked = async () => {
+    const busy = !free()
+    const r = await dialog.showMessageBox(win, {
+      type: busy ? 'warning' : 'question',
+      buttons: ['ปิดโปรแกรม', 'ยกเลิก'],
+      defaultId: 1,
+      cancelId: 1,
+      message: busy ? 'มีลูกค้ากำลังใช้ตู้อยู่ ปิดโปรแกรมตอนนี้ลูกค้าจะไม่ได้รูป' : 'ปิดโปรแกรมตู้?'
+    })
+    if (r.response === 0) {
+      logger.log('info', 'kiosk.quit_by_staff', { state: machine.snapshot.state })
+      app.quit()
+    }
+  }
+  ipcMain.on('kiosk:menu', () => {
+    Menu.buildFromTemplate([
+      { label: 'ตั้งค่า', click: () => openSettings('general') },
+      { label: 'พิมพ์รูปซ้ำ', click: () => openSettings('reprint') },
+      { type: 'separator' },
+      { label: 'ปิดโปรแกรม', click: () => void quitAsked() }
+    ]).popup({ window: win })
+  })
+  const pushGraphics = () => {
+    if (!win.isDestroyed()) win.webContents.send('kiosk:graphics', graphics.info())
+  }
+  ipcMain.handle('kiosk:graphics', () => graphics.info())
+
+  const owner = () => (settingsWin && !settingsWin.isDestroyed() ? settingsWin : win)
+  const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+  const current = (): BoothConfig => {
+    try {
+      return loadConfig(join(configDir, 'default.json'), localConfigPath)
+    } catch {
+      return config
+    }
+  }
+  ipcMain.handle('settings:get', (): KioskSettings => {
+    const c = current()
+    return {
+      prices: c.prices,
+      countdownSec: c.capture.countdownSec,
+      maxRetakes: c.capture.maxRetakes,
+      reviewSec: c.timeoutsSec.review,
+      qrExpirySec: c.payment.qrExpirySec,
+      relay: {
+        driver: c.relay.driver,
+        port: c.relay.serial.port,
+        shootLights: c.relay.channels.shootLights,
+        cameraPower: c.relay.channels.cameraPower,
+        printerPower: c.relay.channels.printerPower,
+        cabinetLight: c.relay.channels.cabinetLight,
+        everyRounds: c.camera.powerCycle.everyRounds
+      }
+    }
+  })
+  ipcMain.handle('settings:save', (_e, s: KioskSettings): string | null => {
+    const n = (v: unknown) => (typeof v === 'number' ? v : Number(v))
+    const ch = s.relay
+    const used = new Set([...ch.shootLights.map(n), n(ch.cameraPower), n(ch.printerPower), n(ch.cabinetLight)].filter((x) => x > 0))
+    if (used.size !== [...ch.shootLights, ch.cameraPower, ch.printerPower, ch.cabinetLight].map(n).filter((x) => x > 0).length) return 'ใช้ช่องรีเลย์ซ้ำกัน หนึ่งช่องต่ออุปกรณ์ได้อย่างเดียว'
+    const names: Record<string, { name: string }> = {}
+    ch.shootLights.forEach((c, i) => (names[String(n(c))] = { name: `ไฟถ่ายรูป ${i + 1}` }))
+    if (n(ch.cameraPower) > 0) names[String(n(ch.cameraPower))] = { name: 'ไฟเลี้ยงกล้อง' }
+    if (n(ch.printerPower) > 0) names[String(n(ch.printerPower))] = { name: 'ปริ้นเตอร์' }
+    if (n(ch.cabinetLight) > 0) names[String(n(ch.cabinetLight))] = { name: 'ไฟตู้' }
+    const c = current()
+    // the old "someone is using it" / "paid" lights must not switch a channel that now has another job
+    const free = (k: 'sessionActive' | 'paid') => (used.has(c.relay.channels[k]) ? 0 : c.relay.channels[k])
+    const error = patchLocalConfig(localConfigPath, JSON.parse(readFileSync(join(configDir, 'default.json'), 'utf8')) as BoothConfig, {
+      prices: Object.fromEntries(Object.entries(s.prices).map(([k, v]) => [k, n(v)])),
+      capture: { countdownSec: n(s.countdownSec), maxRetakes: n(s.maxRetakes) },
+      timeoutsSec: { review: n(s.reviewSec) },
+      payment: { qrExpirySec: n(s.qrExpirySec) },
+      camera: { powerCycle: { everyRounds: n(ch.everyRounds) } },
+      relay: {
+        driver: ch.driver,
+        serial: { port: String(ch.port) },
+        switches: names,
+        channels: { shootLights: ch.shootLights.map(n), cameraPower: n(ch.cameraPower), printerPower: n(ch.printerPower), cabinetLight: n(ch.cabinetLight), sessionActive: free('sessionActive'), paid: free('paid') }
+      }
+    })
+    if (!error) logger.log('info', 'kiosk.settings_saved', {})
+    return error
+  })
+  ipcMain.handle('settings:restart', () => {
+    if (!free()) return 'รอให้ลูกค้าใช้ตู้เสร็จก่อน'
+    app.relaunch()
+    app.quit()
+    return null
+  })
+  ipcMain.handle('settings:graphics', () => graphics.info())
+  ipcMain.handle('settings:graphic-pick', async (_e, key: GraphicKey) => {
+    const r = await dialog.showOpenDialog(owner(), { title: 'เลือกภาพ 1920×1080', properties: ['openFile'], filters: [{ name: 'ภาพ', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] })
+    if (r.canceled || !r.filePaths[0]) return null
+    try {
+      graphics.set(key, r.filePaths[0])
+      pushGraphics()
+      return null
+    } catch (e) {
+      return errorText(e)
+    }
+  })
+  ipcMain.handle('settings:graphic-folder', async () => {
+    const r = await dialog.showOpenDialog(owner(), { title: 'เลือกโฟลเดอร์ที่มีภาพ 1.png ถึง 7.png', properties: ['openDirectory'] })
+    if (r.canceled || !r.filePaths[0]) return null
+    try {
+      graphics.setFromFolder(r.filePaths[0])
+      pushGraphics()
+      return null
+    } catch (e) {
+      return errorText(e)
+    }
+  })
+  ipcMain.handle('settings:graphic-clear', (_e, key: GraphicKey) => {
+    if (!GRAPHIC_KEYS.includes(key)) return
+    graphics.clear(key)
+    pushGraphics()
+  })
+  const noPrinter = { name: null, printers: [], error: 'ตั้งไว้ให้พิมพ์ลงไฟล์ (printer.driver)', forms: { '4x6': null, '2x6': null } }
+  const answer = (p: Promise<void> | undefined) => p?.then(() => null, errorText) ?? null
+  ipcMain.handle('settings:printer', () => windowsPrinter?.info() ?? noPrinter)
+  ipcMain.handle('settings:printer-choose', (_e, name: string | null) => {
+    windowsPrinter?.choose(name)
+    return windowsPrinter?.info() ?? noPrinter
+  })
+  ipcMain.handle('settings:printer-setup', (_e, size: PrintSize) => answer(windowsPrinter?.setup(size, owner().getNativeWindowHandle().readBigUInt64LE().toString())))
+  ipcMain.handle('settings:printer-test', (_e, size: PrintSize) => answer(windowsPrinter?.test(size)))
+  ipcMain.handle('settings:switches', () => switches.info)
+  ipcMain.handle('settings:switch-set', (_e, channel: number, action: SwitchAction) => switches.command(channel, action))
+  ipcMain.handle('settings:ports', () => serialPorts())
+  ipcMain.handle('settings:prints', () => recentPrints(sessionsDir))
+  ipcMain.handle('settings:reprint', async (_e, sessionId: string, file: string, copies: number): Promise<string | null> => {
+    if (!SAFE_SEGMENT.test(String(sessionId)) || !SAFE_FILE.test(String(file))) return 'ไม่พบไฟล์'
+    const m = /-print(2x6|4x6)\.jpg$/.exec(file)
+    const path = resolve(sessionsDir, sessionId, file)
+    if (!m || !path.startsWith(sessionsDir + sep) || !existsSync(path)) return 'ไม่พบไฟล์'
+    if (!free()) return 'พิมพ์ซ้ำได้เมื่อไม่มีลูกค้ากำลังใช้ตู้'
+    const n = Math.min(10, Math.max(1, Math.round(Number(copies)) || 1))
+    logger.log('info', 'kiosk.reprint', { sessionId, file, copies: n })
+    try {
+      await printer.print(path, n, { size: m[1] as PrintSize })
+      return null
+    } catch (e) {
+      return errorText(e)
+    }
+  })
 }
 
 app.on('window-all-closed', () => app.quit())

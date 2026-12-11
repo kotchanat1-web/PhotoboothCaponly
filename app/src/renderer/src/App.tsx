@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Snapshot } from '../../shared/types'
+import type { GraphicsInfo } from '../../shared/kiosk'
+import { GraphicScreen, hasGraphic } from './screens/Graphic'
 import { closeWebcam, grabFrame, probeWebcam, setCameraConfig } from './liveview'
 import { CaptureStage, Instruction } from './screens/Capture'
 import { send } from './screens/common'
@@ -13,6 +15,29 @@ window.booth.handleRpc('camera:probe', probeWebcam)
 
 export function App() {
   const [s, setS] = useState<Snapshot | null>(null)
+  const [g, setG] = useState<GraphicsInfo | null>(null)
+
+  // DEC-055: the kiosk's own pictures; they change at once when staff pick new ones
+  useEffect(() => {
+    void window.booth.kiosk.graphics().then(setG, () => setG(null)) // only a kiosk has them
+    return window.booth.kiosk.onGraphics(setG)
+  }, [])
+
+  // DEC-055: staff menu with a right click of the mouse; a long press on the touch screen must not open it
+  useEffect(() => {
+    let lastPointer = 'mouse'
+    const down = (e: PointerEvent) => (lastPointer = e.pointerType)
+    const menu = (e: MouseEvent) => {
+      e.preventDefault()
+      if (lastPointer === 'mouse') window.booth.kiosk.menu()
+    }
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('contextmenu', menu)
+    return () => {
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('contextmenu', menu)
+    }
+  }, [])
 
   useEffect(() => {
     const apply = (snap: Snapshot) => {
@@ -26,10 +51,11 @@ export function App() {
   }, [])
 
   if (!s) return null
+  const themed = g !== null && Object.values(g).some((x) => x !== null)
 
   return (
-    <div className="app" data-state={s.state} onPointerDown={() => send({ type: 'ACTIVITY' })}>
-      {render(s)}
+    <div className={themed ? 'app theme-gx' : 'app'} data-state={s.state} onPointerDown={() => send({ type: 'ACTIVITY' })}>
+      {g && hasGraphic(s, g) ? <GraphicScreen s={s} g={g} /> : render(s)}
     </div>
   )
 }

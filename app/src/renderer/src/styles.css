@@ -111,3 +111,41 @@ button.secondary { background: #444; border: 2px solid #fff; }
 .liveview-wrap { display: grid; grid-template: 100% / 100%; width: 100%; height: 100%; place-items: center; }
 .liveview-wrap > .liveview { grid-area: 1 / 1; }
 .liveview-guide { pointer-events: none; position: relative; z-index: 1; }
+
+/* DEC-055: screens on the kiosk's own pictures */
+.gx-wrap { position: fixed; inset: 0; background: #1a0405; display: flex; align-items: center; justify-content: center; }
+.gx-stage { position: relative; width: min(100vw, 177.78vh); aspect-ratio: 16 / 9; container-type: size; overflow: hidden; }
+.gx-bg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.gx-spot { position: absolute; background: transparent; border: 0; padding: 0; border-radius: 2cqh; cursor: pointer; }
+.gx-spot:active:not(:disabled) { background: rgba(255, 240, 200, 0.18); }
+.gx-spot:disabled { cursor: default; background: rgba(40, 10, 10, 0.45); }
+.gx-text { position: absolute; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 5cqh; font-weight: 600; line-height: 1.1; pointer-events: none; }
+.gx-big { font-size: 7cqh; }
+.gx-small { font-size: 3.4cqh; font-weight: 500; }
+.gx-light { color: #f7e9c6; text-shadow: 0 0.3cqh 0.8cqh rgba(0, 0, 0, 0.5); }
+.gx-dark { color: #3b2307; }
+.gx-code { letter-spacing: 1.2cqh; }
+.gx-error { color: #ffd0c2; font-size: 3.6cqh; }
+.gx-off { background: rgba(30, 6, 6, 0.65); color: #f7e9c6; border-radius: 3cqh; font-size: 4cqh; }
+.gx-qr { position: absolute; display: flex; align-items: center; justify-content: center; padding: 1.5cqh; pointer-events: none; }
+.gx-qr img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.gx-print { position: absolute; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.gx-print img { max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 0 3cqh rgba(0, 0, 0, 0.6); }
+.gx-mockqr { color: #3b2307; border: 0.5cqh dashed #9a7b50; padding: 4cqh; font-size: 3cqh; }
+.gx-dev { position: absolute; top: 2cqh; left: 2cqh; font-size: 2.4cqh; padding: 1cqh 2cqh; background: #444; border: 2px dashed #ffd166; color: #ffd166; }
+
+/* DEC-055: screens without a picture keep their layout in the colours of the pictures */
+.theme-gx { background: radial-gradient(ellipse at 50% 35%, #7a1418, #4a0a0d 60%, #2a0507); color: #f7e9c6; }
+.theme-gx .screen, .theme-gx .attract { background: transparent; }
+.theme-gx h1 { color: #f3d27a; font-family: 'Georgia', 'Sukhumvit Set', 'Noto Sans Thai', serif; }
+.theme-gx button { background: #3b3f40; color: #f7e9c6; border: 0.35vh solid #e8dcc0; box-shadow: inset 0 0 0 0.35vh #3b3f40, inset 0 0 0 0.55vh #e8dcc0; }
+.theme-gx button.big { background: #3b3f40; }
+.theme-gx button.danger { background: #7a1418; }
+.theme-gx button.link { border: 0; box-shadow: none; background: none; }
+.theme-gx .card { background: #f4ead6; color: #3b2307; border: 0.5vh solid #c9b48a; }
+.theme-gx .price { color: #8a5a10; }
+.theme-gx .capture { background: #2a0507; }
+.theme-gx .gx-spot { background: transparent; border: 0; box-shadow: none; }
+.theme-gx .gx-spot:active:not(:disabled) { background: rgba(255, 240, 200, 0.18); }
+.theme-gx .gx-spot:disabled { background: rgba(40, 10, 10, 0.45); }
+.theme-gx .gx-dev { background: #444; border: 2px dashed #ffd166; box-shadow: none; color: #ffd166; }

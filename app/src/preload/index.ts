@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { CameraInfo, EventSummary, EventSwitch, ExposureKey, PrinterInfo, PrintSize, RemoteInfo, ShareInfo, SwitchAction, SwitchInfo, StudioCommand, StudioResult, StudioState } from '../shared/studio'
 import type { BoothMode, CameraSettingKey, CameraSettingsInfo, EventInfo, TestShot, RpcMethod, Snapshot, UiEvent } from '../shared/types'
 import type { PhotoEdit } from '../shared/edit'
+import type { GraphicKey, GraphicsInfo, KioskSettings, PortInfo, RecentPrint } from '../shared/kiosk'
 
 type RpcHandler = () => Promise<unknown>
 const handlers = new Map<RpcMethod, RpcHandler>()
@@ -76,6 +77,40 @@ const api = {
     setEdit: (edit: PhotoEdit): Promise<string | null> => ipcRenderer.invoke('event:set-edit', edit),
     autoExposure: (): Promise<TestShot | string> => ipcRenderer.invoke('event:auto-exposure'),
     applyAdvice: (change: Record<string, string>): Promise<TestShot | string> => ipcRenderer.invoke('event:apply-advice', change)
+  },
+  /** DEC-055: the kiosk's own pictures, and the staff menu (right click with the mouse) */
+  kiosk: {
+    graphics: (): Promise<GraphicsInfo> => ipcRenderer.invoke('kiosk:graphics'),
+    onGraphics: (cb: (g: GraphicsInfo) => void): (() => void) => {
+      const fn = (_e: unknown, g: GraphicsInfo) => cb(g)
+      ipcRenderer.on('kiosk:graphics', fn)
+      return () => ipcRenderer.removeListener('kiosk:graphics', fn)
+    },
+    menu: (): void => ipcRenderer.send('kiosk:menu')
+  },
+  /** DEC-055: the settings window of a kiosk */
+  settings: {
+    get: (): Promise<KioskSettings> => ipcRenderer.invoke('settings:get'),
+    save: (s: KioskSettings): Promise<string | null> => ipcRenderer.invoke('settings:save', s),
+    restart: (): Promise<string | null> => ipcRenderer.invoke('settings:restart'),
+    graphics: (): Promise<GraphicsInfo> => ipcRenderer.invoke('settings:graphics'),
+    pickGraphic: (key: GraphicKey): Promise<string | null> => ipcRenderer.invoke('settings:graphic-pick', key),
+    pickFolder: (): Promise<string | null> => ipcRenderer.invoke('settings:graphic-folder'),
+    clearGraphic: (key: GraphicKey): Promise<void> => ipcRenderer.invoke('settings:graphic-clear', key),
+    printer: (): Promise<PrinterInfo> => ipcRenderer.invoke('settings:printer'),
+    choosePrinter: (name: string | null): Promise<PrinterInfo> => ipcRenderer.invoke('settings:printer-choose', name),
+    setupPrinter: (size: PrintSize): Promise<string | null> => ipcRenderer.invoke('settings:printer-setup', size),
+    testPrint: (size: PrintSize): Promise<string | null> => ipcRenderer.invoke('settings:printer-test', size),
+    switches: (): Promise<SwitchInfo> => ipcRenderer.invoke('settings:switches'),
+    setSwitch: (channel: number, action: SwitchAction): Promise<string | null> => ipcRenderer.invoke('settings:switch-set', channel, action),
+    ports: (): Promise<PortInfo[]> => ipcRenderer.invoke('settings:ports'),
+    prints: (): Promise<RecentPrint[]> => ipcRenderer.invoke('settings:prints'),
+    reprint: (sessionId: string, file: string, copies: number): Promise<string | null> => ipcRenderer.invoke('settings:reprint', sessionId, file, copies),
+    onTab: (cb: (tab: string) => void): (() => void) => {
+      const fn = (_e: unknown, tab: string) => cb(tab)
+      ipcRenderer.on('settings:tab', fn)
+      return () => ipcRenderer.removeListener('settings:tab', fn)
+    }
   },
   /** DEC-035: the live view recorded during the countdown before shot `shot` */
   saveClip: (shot: number, data: ArrayBuffer): Promise<void> => ipcRenderer.invoke('booth:clip', shot, data),
