@@ -16,6 +16,25 @@ export interface LookInfo {
   name: string
 }
 
+/**
+ * DEC-057: the shape and colour of faces, one setting of the shop for every photo (not chosen by customers).
+ * Each 0 = off … 100 = the most this program does, which is still meant to look natural.
+ */
+export interface Beauty {
+  /** narrower jaw and cheeks */
+  slim: number
+  /** slightly bigger eyes */
+  eyes: number
+  /** soft lip colour and blush */
+  makeup: number
+  /** warmer, livelier skin of the face */
+  tone: number
+}
+export const NO_BEAUTY: Beauty = { slim: 0, eyes: 0, makeup: 0, tone: 0 }
+export const BEAUTY_KEYS = ['slim', 'eyes', 'makeup', 'tone'] as const
+export const hasBeauty = (b: Beauty): boolean => BEAUTY_KEYS.some((k) => b[k] > 0)
+export const isPercent = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100
+
 export const NO_EDIT: PhotoEdit = { look: '', smooth: 0, blemish: false }
 export const isEdited = (e: PhotoEdit): boolean => e.look !== '' || e.smooth > 0 || e.blemish
 export const isSmooth = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100

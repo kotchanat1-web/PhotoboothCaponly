@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { isSmooth, type PhotoEdit } from '../shared/edit'
+import { BEAUTY_KEYS, isPercent, isSmooth, type Beauty, type PhotoEdit } from '../shared/edit'
 import type { BoothMode } from '../shared/types'
 
 export interface BoothConfig {
@@ -93,6 +93,8 @@ export interface BoothConfig {
     looksDir: string
     /** DEC-053: pull highlights down a little, only in photos whose faces are burnt white */
     highlights: boolean
+    /** DEC-057: face shape and colour of every photo, 0–100 each (0 = off) */
+    beauty: Beauty
   }
   /** MODE-3 details pending User — prints per session in event mode (M1-2 Q2) */
   /** DEC-036: doneSec = how long the finished print stays on the guest screen */
@@ -205,6 +207,8 @@ export function validateConfig(c: BoothConfig): string[] {
   if (!Array.isArray(c.edit.looks) || c.edit.looks.some((l) => typeof l !== 'string')) errors.push('edit.looks must be a list of filter ids')
   // 1–3 were steps until version 0.5.0; as percent they would silently do nothing
   if (typeof c.edit.highlights !== 'boolean') errors.push('edit.highlights must be true or false')
+  if (typeof c.edit.beauty !== 'object' || c.edit.beauty === null || BEAUTY_KEYS.some((k) => !isPercent(c.edit.beauty[k])))
+    errors.push('edit.beauty must have slim, eyes, makeup and tone, each 0 to 100')
   if (!isSmooth(c.edit.smooth) || [1, 2, 3].includes(c.edit.smooth)) errors.push('edit.smooth is a percentage: 0 (off) or 5 to 100')
 
   const relay = c.relay

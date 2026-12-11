@@ -2,6 +2,15 @@
 
 > รายการใหม่อยู่บนสุด (RULES หัวข้อ 11)
 
+### CHG-053 | 2026-12-11 | หน้าเรียว ตาโต แต่งหน้า ผิวสีสุขภาพดี (MediaPipe)
+- คำขอ: "มี software ช่วยบีบหน้าให้เล็กลงมั้ย ... โหมดแต่งหน้าช่วยให้ดูธรรมชาติหน้ามีสีสัน" → "เลือก 3"
+- อ้างอิง: DEC-057
+- ไฟล์ที่สร้างใหม่: `main/edit/beauty.ts`, `main/edit/landmarks.ts`, `renderer/landmarks.html`, `renderer/src/landmarks/worker.ts`, `scripts/get-mediapipe.mjs`, `tests/beauty.test.ts`
+- ไฟล์ที่แก้: `shared/edit.ts` (`Beauty`), `main/edit/editor.ts` (ใช้ beauty ก่อนหน้าเนียน, พรีวิวแยกตามค่า), `main/booth.ts` (หน้าต่างซ่อน, `booth://mediapipe/`, `booth://landmarks/`, ตั้งค่า), `main/config.ts` + `config/default.json` (`edit.beauty`), `shared/kiosk.ts`, `settings/SettingsApp.tsx`, `electron.vite.config.mts` (หน้า landmarks), `package.json` (@mediapipe/tasks-vision 1.3.0, extraResources, `get:mediapipe`), `installer/THIRD-PARTY.txt`, docs/EDITING.md, docs/INSTALLER.md
+- ทดสอบ: 358/358 ✅, `tsc` ✅; MediaPipe โหลดในโปรแกรมได้ (ผ่าน `booth://mediapipe/`, 0.2 วินาที) และหาจุดบนหน้ารูปจริงได้ ✅; ภาพก่อน-หลังที่ 50%/100% ดูธรรมชาติหลังลดลิป/บลัช ✅
+- ⏳ ยังไม่ได้ทดสอบ: ทางจริงทั้งเส้น (หน้าต่างซ่อน + `booth://landmarks/` ตอนพรีวิว/พิมพ์), รูปกลุ่ม, รูปจาก DSLR ความละเอียดเต็ม, ตัวติดตั้งที่มีไฟล์ mediapipe
+- อนุมัติโดย: User
+
 ### CHG-052 | 2026-12-11 | Preview กล้อง + หน้าใส/ลบสิวในหน้าต่างตั้งค่า + แก้โปรแกรมค้างตอนปิด
 - คำขอ: "มีโหมดเปิด preview กล้องด้วย", "ตั้งค่าหน้าใส กับ ลบ สิวตรงนี้ ใช้การตั้งค่านี้กับทุกรูปที่ถ่ายด้วยโหมด kiosk"
 - อ้างอิง: DEC-055, DEC-056

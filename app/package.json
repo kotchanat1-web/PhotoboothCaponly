@@ -1,6 +1,6 @@
 {
   "name": "photobooth",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "private": true,
   "description": "Photobooth kiosk/event app (PRD v1.2)",
   "main": "out/main/index.js",
@@ -13,9 +13,11 @@
     "build:camera": "node scripts/build-camera.mjs",
     "build:print": "node scripts/build-print.mjs",
     "build:face": "node scripts/build-face.mjs",
+    "get:mediapipe": "node scripts/get-mediapipe.mjs",
     "dist:win": "node scripts/build-camera.mjs && node scripts/build-print.mjs && node scripts/build-face.mjs && electron-vite build && electron-builder --win"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "^1.3.0",
     "@napi-rs/canvas": "^1.1.1",
     "qrcode-generator": "^2.0.4",
     "react": "^19.3.1",
@@ -64,6 +66,18 @@
       {
         "from": "vendor/face",
         "to": "face"
+      },
+      {
+        "from": "vendor/mediapipe",
+        "to": "mediapipe"
+      },
+      {
+        "from": "node_modules/@mediapipe/tasks-vision/wasm",
+        "to": "mediapipe"
+      },
+      {
+        "from": "node_modules/@mediapipe/tasks-vision/LICENSE",
+        "to": "mediapipe/LICENSE"
       }
     ],
     "win": {

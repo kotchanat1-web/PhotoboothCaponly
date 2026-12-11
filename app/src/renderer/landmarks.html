@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- DEC-057: hidden window that finds the points of faces (MediaPipe, WebAssembly); loads only from this program -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' booth:; connect-src 'self' booth:; img-src 'self' booth: blob: data:"
+    />
+    <title>landmarks</title>
+  </head>
+  <body>
+    <script type="module" src="./src/landmarks/worker.ts"></script>
+  </body>
+</html>

@@ -1,3 +1,5 @@
+import type { Beauty } from './edit'
+
 // DEC-055: kiosk look and the staff settings window (right click → settings / print again / close)
 
 /** One full-screen picture per screen, in the order of the old booth program's settings (file 1.png … 7.png). */
@@ -39,7 +41,7 @@ export interface KioskSettings {
   /** DEC-035: video in the frame + moving picture (the old "Create video") */
   motion: boolean
   /** DEC-056: retouching of every kiosk photo (edit.smooth / blemish); customerChooses = edit.boothStep */
-  edit: { smooth: number; blemish: boolean; customerChooses: boolean }
+  edit: { smooth: number; blemish: boolean; customerChooses: boolean } & Beauty
   relay: {
     driver: 'mock' | 'none' | 'serial' | 'http'
     port: string

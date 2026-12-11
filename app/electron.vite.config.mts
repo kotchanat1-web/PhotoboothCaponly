@@ -12,7 +12,7 @@ export default defineConfig({
   },
   renderer: {
     root: resolve(import.meta.dirname, 'src/renderer'),
-    build: { rollupOptions: { input: resolve(import.meta.dirname, 'src/renderer/index.html') } },
+    build: { rollupOptions: { input: { index: resolve(import.meta.dirname, 'src/renderer/index.html'), landmarks: resolve(import.meta.dirname, 'src/renderer/landmarks.html') } } }, // DEC-057
     plugins: [react()]
   }
 })

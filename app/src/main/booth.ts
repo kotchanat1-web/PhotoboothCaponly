@@ -26,6 +26,7 @@ import { composeLargePhotos } from './compose'
 import { PhotoEditor } from './edit/editor'
 import { BoothShare } from './boothShare'
 import { FaceFinder, findFaces } from './edit/faces'
+import { LANDMARK_TIMEOUT_MS, LandmarkFinder, LandmarkInputs, MEDIAPIPE_FILES } from './edit/landmarks'
 import { faceToFocus } from './liveBrightness'
 import { loadImage } from '@napi-rs/canvas'
 import { loadLooks } from './edit/looks'
@@ -127,7 +128,44 @@ const looksDir = resolve(config.edit.looksDir || join(dataDir, 'filters'))
 const { looks, errors: lookErrors } = loadLooks(looksDir)
 for (const e of lookErrors) logger.log('error', 'look.invalid', e)
 const faceExe = app.isPackaged ? join(process.resourcesPath, 'face', 'PhotoboothFace.exe') : join(app.getAppPath(), 'vendor', 'face', 'PhotoboothFace.exe')
-const editor = new PhotoEditor(looks, new FaceFinder(faceExe, logger), { highlights: config.edit.highlights })
+// DEC-057: MediaPipe in a hidden window finds the points of faces for the shop's face shape and colour
+const mediapipeFiles: Record<string, string> = app.isPackaged
+  ? Object.fromEntries(MEDIAPIPE_FILES.map((f) => [f, join(process.resourcesPath, 'mediapipe', f)]))
+  : Object.fromEntries(
+      MEDIAPIPE_FILES.map((f) => [f, f.endsWith('.task') ? join(app.getAppPath(), 'vendor', 'mediapipe', f) : join(app.getAppPath(), 'node_modules', '@mediapipe', 'tasks-vision', 'wasm', f)])
+    )
+const meshInputs = new LandmarkInputs()
+let meshWin: BrowserWindow | null = null
+let meshLoaded: Promise<void> | null = null
+const meshWindow = (): Promise<BrowserWindow> => {
+  if (!meshWin || meshWin.isDestroyed()) {
+    const w = new BrowserWindow({ show: false, width: 64, height: 64, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } })
+    meshWin = w
+    meshLoaded = (process.env['ELECTRON_RENDERER_URL'] ? w.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/landmarks.html`) : w.loadFile(join(__dirname, '../renderer/landmarks.html'))).catch((e: unknown) => {
+      w.destroy()
+      throw e
+    })
+  }
+  const w = meshWin
+  return meshLoaded!.then(() => w)
+}
+const findMesh = async (jpeg: Buffer): Promise<[number, number][] | null> => {
+  const w = await meshWindow()
+  const { url, done } = meshInputs.put(jpeg)
+  try {
+    return (await Promise.race([
+      w.webContents.executeJavaScript(`findMesh(${JSON.stringify(url)})`) as Promise<[number, number][] | null>,
+      new Promise<never>((_r, fail) => setTimeout(() => fail(new Error('the face points took too long')), LANDMARK_TIMEOUT_MS))
+    ]))
+  } finally {
+    done()
+  }
+}
+const editor = new PhotoEditor(looks, new FaceFinder(faceExe, logger), {
+  highlights: config.edit.highlights,
+  landmarks: new LandmarkFinder(findMesh, logger),
+  beauty: config.edit.beauty
+})
 
 const switches = createSwitches(config.relay, logger)
 // DEC-055: the kiosk's own pictures, picked in the settings window
@@ -505,6 +543,14 @@ async function main(): Promise<void> {
         .then((r) => new Response(r.body, { status: r.status, headers: LIVE_HEADERS }))
         .catch(() => notFound())
     }
+    if (u.host === 'mediapipe') {
+      const f = mediapipeFiles[parts[0] ?? '']
+      return f && existsSync(f) ? net.fetch(pathToFileURL(f).toString()) : notFound()
+    }
+    if (u.host === 'landmarks') {
+      const b = meshInputs.get(parts[0] ?? '')
+      return b ? new Response(new Uint8Array(b), { headers: { 'content-type': 'image/jpeg', 'cache-control': 'no-store' } }) : notFound()
+    }
     if (u.host === 'graphic') {
       const f = GRAPHIC_KEYS.includes(parts[0] as GraphicKey) ? graphics.file(parts[0] as GraphicKey) : null
       return f ? net.fetch(pathToFileURL(f).toString()) : notFound()
@@ -580,6 +626,10 @@ async function main(): Promise<void> {
   win.webContents.on('context-menu', (e) => e.preventDefault()) // UI-1: no right-click
   // tells a closed window, a crashed page and a frozen page apart afterwards (ISS-008)
   win.on('close', () => logger.log('info', 'window.closed'))
+  // DEC-057: the hidden window must not keep the program open
+  win.on('closed', () => {
+    if (meshWin && !meshWin.isDestroyed()) meshWin.destroy()
+  })
   win.webContents.on('render-process-gone', (_e, d) => logger.log('error', 'window.crashed', { reason: d.reason, exitCode: d.exitCode }))
   win.on('unresponsive', () => logger.log('error', 'window.frozen'))
   rpc.attach(win.webContents)
@@ -1025,7 +1075,7 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
       reviewSec: c.timeoutsSec.review,
       qrExpirySec: c.payment.qrExpirySec,
       motion: c.motion.enabled,
-      edit: { smooth: c.edit.smooth, blemish: c.edit.blemish, customerChooses: c.edit.boothStep },
+      edit: { smooth: c.edit.smooth, blemish: c.edit.blemish, customerChooses: c.edit.boothStep, ...c.edit.beauty },
       relay: {
         driver: c.relay.driver,
         port: c.relay.serial.port,
@@ -1056,7 +1106,12 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
       timeoutsSec: { review: n(s.reviewSec) },
       payment: { qrExpirySec: n(s.qrExpirySec) },
       motion: { enabled: s.motion === true },
-      edit: { smooth: n(s.edit.smooth), blemish: s.edit.blemish === true, boothStep: s.edit.customerChooses === true },
+      edit: {
+        smooth: n(s.edit.smooth),
+        blemish: s.edit.blemish === true,
+        boothStep: s.edit.customerChooses === true,
+        beauty: { slim: n(s.edit.slim), eyes: n(s.edit.eyes), makeup: n(s.edit.makeup), tone: n(s.edit.tone) }
+      },
       camera: { powerCycle: { everyRounds: n(ch.everyRounds) } },
       relay: {
         driver: ch.driver,
@@ -1071,6 +1126,8 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
     config.edit.smooth = n(s.edit.smooth)
     config.edit.blemish = s.edit.blemish === true
     config.edit.boothStep = s.edit.customerChooses === true
+    config.edit.beauty = { slim: n(s.edit.slim), eyes: n(s.edit.eyes), makeup: n(s.edit.makeup), tone: n(s.edit.tone) }
+    editor.setBeauty(config.edit.beauty)
     machine.eventEditChanged()
     return null
   })

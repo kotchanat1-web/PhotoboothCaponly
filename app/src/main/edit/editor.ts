@@ -1,10 +1,12 @@
 import { stat } from 'node:fs/promises'
 import { createCanvas, loadImage, type Canvas } from '@napi-rs/canvas'
-import { isEdited, type LookInfo, type PhotoEdit } from '../../shared/edit'
+import { hasBeauty, isEdited, NO_BEAUTY, type Beauty, type LookInfo, type PhotoEdit } from '../../shared/edit'
 import { renderTemplate, type Box, type SlotEdit } from '../compose'
 import type { TemplateDef } from '../templates'
+import { beautify, type Mesh } from './beauty'
 import type { FaceFinder } from './faces'
 import { overExposure, softenHighlights } from './highlights'
+import type { LandmarkFinder } from './landmarks'
 import { applyLook, type Look } from './looks'
 import { retouch } from './retouch'
 
@@ -19,19 +21,33 @@ export class PhotoEditor {
   /** DEC-053: how burnt the faces of each photo are (0 = fine), worked out once per photo */
   private burnt = new Map<string, Promise<number>>()
   private protect: boolean
+  private landmarks: LandmarkFinder | undefined
+  /** DEC-057: the shop's face shape and colour, for every photo */
+  private beauty: Beauty = NO_BEAUTY
 
   constructor(
     private all: Look[],
     private finder: FaceFinder,
-    opts: { highlights?: boolean } = {}
+    opts: { highlights?: boolean; landmarks?: LandmarkFinder; beauty?: Beauty } = {}
   ) {
     this.looks = all.map(({ id, name }) => ({ id, name }))
     this.protect = opts.highlights === true
+    this.landmarks = opts.landmarks
+    if (opts.beauty) this.beauty = { ...opts.beauty }
+  }
+
+  /** DEC-057: from the next preview or print on */
+  setBeauty(b: Beauty): void {
+    this.beauty = { ...b }
+  }
+
+  private get beautyOn(): boolean {
+    return this.landmarks !== undefined && hasBeauty(this.beauty)
   }
 
   /** DEC-053: with highlight protection on, every photo goes through apply() (it changes only those with burnt faces) */
   private needs(e: PhotoEdit): boolean {
-    return this.protect || isEdited(e)
+    return this.protect || this.beautyOn || isEdited(e)
   }
 
   /** For composeLargePhotos: edits each photo at print size, after it was cut to its place in the frame. */
@@ -61,7 +77,8 @@ export class PhotoEditor {
   async preview(path: string, e: PhotoEdit, from = path): Promise<Canvas> {
     const key = await this.key(path)
     const raw = e === RAW
-    const id = `${key}|${from}|${raw ? 'raw' : `${e.look}|${e.smooth}|${e.blemish}|${e.moles === true}`}`
+    const b = this.beautyOn ? `${this.beauty.slim},${this.beauty.eyes},${this.beauty.makeup},${this.beauty.tone}` : ''
+    const id = `${key}|${from}|${raw ? 'raw' : `${e.look}|${e.smooth}|${e.blemish}|${e.moles === true}|${b}`}`
     const old = this.small.get(id)
     if (old) return old
     const made = (async () => {
@@ -145,6 +162,13 @@ export class PhotoEditor {
       const img = g.getImageData(0, 0, canvas.width, canvas.height)
       await softenHighlights(img, burnt)
       g.putImageData(img, 0, 0)
+    }
+    if (this.beautyOn) {
+      const beauty = this.beauty
+      const faces = await this.finder.of(key, () => loadImage(path))
+      const meshes = await this.landmarks!.of(key, () => loadImage(path), faces)
+      const here: Mesh[] = meshes.map((m) => m.map(([x, y]) => [whole.x + x * whole.w, whole.y + y * whole.h]))
+      await beautify(canvas, here, beauty)
     }
     if (e.smooth > 0 || e.blemish) {
       const faces = await this.finder.of(key, () => loadImage(path))

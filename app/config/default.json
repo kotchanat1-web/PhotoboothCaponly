@@ -61,7 +61,8 @@
     "blemish": false,
     "boothStep": true,
     "looksDir": "",
-    "highlights": true
+    "highlights": true,
+    "beauty": { "slim": 0, "eyes": 0, "makeup": 0, "tone": 0 }
   },
   "event": { "printCopies": 1, "doneSec": 10 },
   "studio": {

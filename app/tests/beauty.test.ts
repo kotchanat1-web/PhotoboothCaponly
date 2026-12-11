@@ -1,0 +1,80 @@
+import { createCanvas } from '@napi-rs/canvas'
+import { describe, expect, it } from 'vitest'
+import { beautifyFace, polygonMask, scale, translate, type Mesh } from '../src/main/edit/beauty'
+import { LandmarkFinder } from '../src/main/edit/landmarks'
+import type { Pixels } from '../src/main/edit/pixels'
+
+// DEC-057
+const blank = (w: number, h: number, v = 200): Pixels => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4).fill(v) })
+const at = (p: Pixels, x: number, y: number) => p.data[(y * p.width + x) * 4]!
+const darkCount = (p: Pixels) => {
+  let n = 0
+  for (let i = 0; i < p.width * p.height; i++) if (p.data[i * 4]! < 100) n++
+  return n
+}
+const noLog = { log: () => undefined }
+
+describe('face warps', () => {
+  it('translate pulls the picture toward the target, the edge of the circle stays', () => {
+    const p = blank(100, 100)
+    for (let y = 0; y < 100; y++) for (let x = 40; x < 44; x++) p.data.fill(0, (y * 100 + x) * 4, (y * 100 + x) * 4 + 3)
+    translate(p, 42, 50, 48, 50, 20)
+    expect(at(p, 47, 50)).toBeLessThan(100) // the dark line moved right in the middle
+    expect(at(p, 41, 50)).toBeGreaterThan(100)
+    expect(at(p, 41, 5)).toBeLessThan(100) // outside the circle: as it was
+  })
+
+  it('scale enlarges the middle of the circle', () => {
+    const p = blank(60, 60)
+    for (let y = 27; y < 33; y++) for (let x = 27; x < 33; x++) p.data.fill(0, (y * 60 + x) * 4, (y * 60 + x) * 4 + 3)
+    const before = darkCount(p)
+    scale(p, 30, 30, 20, 0.5)
+    expect(darkCount(p)).toBeGreaterThan(before)
+  })
+
+  it('polygon mask: inside the first, outside the hole', () => {
+    const sq = (c: number, r: number): [number, number][] => [[c - r, c - r], [c + r, c - r], [c + r, c + r], [c - r, c + r]]
+    const m = polygonMask(100, 100, [sq(50, 20), sq(50, 5)], 0)!
+    const v = (x: number, y: number) => m.alpha[(y - m.y0) * m.w + (x - m.x0)]
+    expect(v(35, 50)).toBe(1)
+    expect(v(50, 50)).toBe(0)
+    const area = m.alpha.reduce((a, b) => a + b, 0)
+    expect(area).toBeGreaterThan(40 * 40 - 10 * 10 - 120)
+    expect(area).toBeLessThan(40 * 40 - 10 * 10 + 120)
+  })
+
+  it('nothing set or no full face: the pixels stay', () => {
+    const p = blank(50, 50)
+    const copy = p.data.slice()
+    beautifyFace(p, [[10, 10]], { slim: 100, eyes: 100, makeup: 100, tone: 100 })
+    const mesh: Mesh = Array.from({ length: 478 }, (_, i) => [5 + (i % 40), 5 + Math.floor(i / 40)])
+    beautifyFace(p, mesh, { slim: 0, eyes: 0, makeup: 0, tone: 0 })
+    expect(p.data).toEqual(copy)
+  })
+})
+
+describe('LandmarkFinder', () => {
+  it('maps the points of each cut-out face back onto the whole photo, once per photo', async () => {
+    let runs = 0
+    // the face is in the middle of the cut-out; one point there must land on the middle of the face box
+    const finder = new LandmarkFinder(async () => {
+      runs++
+      return Array.from({ length: 478 }, () => [0.5, 0.5] as [number, number])
+    }, noLog)
+    const img = createCanvas(400, 200)
+    const faces = [{ x: 0.1, y: 0.2, w: 0.1, h: 0.2 }]
+    const a = await finder.of('k', async () => img, faces)
+    await finder.of('k', async () => img, faces)
+    expect(runs).toBe(1)
+    expect(a).toHaveLength(1)
+    expect(a[0]![0]![0]).toBeCloseTo(0.15)
+    expect(a[0]![0]![1]).toBeCloseTo(0.3)
+  })
+
+  it('a failing finder gives no points instead of an error', async () => {
+    const finder = new LandmarkFinder(async () => {
+      throw new Error('no wasm')
+    }, noLog)
+    expect(await finder.of('k', async () => createCanvas(10, 10), [{ x: 0, y: 0, w: 1, h: 1 }])).toEqual([])
+  })
+})

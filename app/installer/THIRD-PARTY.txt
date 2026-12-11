@@ -1,3 +1,7 @@
+The folder "resources\mediapipe" contains MediaPipe Tasks Vision 1.3.0 (WebAssembly files from the npm package
+@mediapipe/tasks-vision) and the Face Landmarker model face_landmarker.task, both by Google LLC under the Apache License 2.0
+(full text in resources\mediapipe\LICENSE). Unmodified.
+
 The Photobooth installer contains the unmodified installer of digiCamControl 2.1.7 (https://digicamcontrol.com).
 Its other licences are installed with it, in the folder "Licenses".
 

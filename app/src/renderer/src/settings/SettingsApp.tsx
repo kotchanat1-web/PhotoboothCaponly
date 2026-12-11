@@ -119,6 +119,14 @@ function LiveCamera() {
   )
 }
 
+/** DEC-057: kept natural on purpose — 100 is still meant to pass for the person's own face */
+const BEAUTY: ['slim' | 'eyes' | 'makeup' | 'tone', string, string][] = [
+  ['slim', 'หน้าเรียว', 'กรามและแก้มเรียวลง'],
+  ['eyes', 'ตาโต', 'ขยายตาเล็กน้อย'],
+  ['makeup', 'แต่งหน้า', 'ลิปและบลัชสีอ่อน'],
+  ['tone', 'ผิวสีสุขภาพดี', 'ผิวหน้าอมชมพู มีชีวิตชีวา']
+]
+
 function General({ s, change }: { s: KioskSettings; change: (s: KioskSettings) => void }) {
   const qtys = Object.keys(s.prices).sort((a, b) => Number(a) - Number(b))
   return (
@@ -153,10 +161,19 @@ function General({ s, change }: { s: KioskSettings; change: (s: KioskSettings) =
           <input type="checkbox" checked={s.edit.blemish} onChange={(e) => change({ ...s, edit: { ...s.edit, blemish: e.target.checked } })} />
           <em>ลบสิวบนใบหน้าอัตโนมัติ</em>
         </label>
+        {BEAUTY.map(([k, label, hint]) => (
+          <label className="se-field" key={k}>
+            <span>{label}</span>
+            <input type="range" min={0} max={100} step={5} value={s.edit[k]} onChange={(e) => change({ ...s, edit: { ...s.edit, [k]: Number(e.target.value) } })} />
+            <em>
+              {s.edit[k] === 0 ? 'ปิด' : `${s.edit[k]}%`} — {hint}
+            </em>
+          </label>
+        ))}
         <label className="se-field">
           <span>ให้ลูกค้าปรับเอง</span>
           <input type="checkbox" checked={s.edit.customerChooses} onChange={(e) => change({ ...s, edit: { ...s.edit, customerChooses: e.target.checked } })} />
-          <em>{s.edit.customerChooses ? 'มีหน้าให้ลูกค้าเลือกฟิลเตอร์/หน้าใส/ลบสิว เริ่มจากค่าด้านบน' : 'ไม่ถาม ใช้ค่าด้านบนกับทุกรูป'}</em>
+          <em>{s.edit.customerChooses ? 'มีหน้าให้ลูกค้าเลือกฟิลเตอร์/หน้าใส/ลบสิว เริ่มจากค่าด้านบน (หน้าเรียว ตาโต แต่งหน้า ผิว ใช้ค่าร้านเสมอ)' : 'ไม่ถาม ใช้ค่าด้านบนกับทุกรูป'}</em>
         </label>
         <p className="se-hint">กดบันทึกแล้วใช้ได้ทันทีตั้งแต่รอบถัดไป ไม่ต้องเริ่มโปรแกรมใหม่</p>
       </fieldset>

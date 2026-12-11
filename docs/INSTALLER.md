@@ -28,7 +28,7 @@
 1. วาง `digiCamControlsetup_2.1.7.0.exe` (ตัวเต็มจาก digicamcontrol.com) ใน `app/vendor/` — ไม่อยู่ใน git
    - SHA-256 ของไฟล์ที่ใช้: `E1F47E28C5073FE190A77353AF1496508CDCE48F7390F516C666AD1BA365AECF`
 2. ติดตั้ง digiCamControl ตัวนั้นในเครื่องพัฒนา (ตัวคุมกล้องของเราคัดลอกไลบรารีจากที่นั่น, DEC-027)
-3. `cd app` แล้ว `npm run dist:win` → `app/dist/Photobooth-Setup-<version>.exe`
+3. `cd app` แล้ว `npm run get:mediapipe` (โมเดลจับจุดบนหน้า DEC-057 ลง `app/vendor/mediapipe/` ตรวจ SHA-256 ให้) แล้ว `npm run dist:win` → `app/dist/Photobooth-Setup-<version>.exe`
 
 ## ก่อนขายหรือแจกให้คนอื่น
 - digiCamControl อนุญาตให้แจกต่อพร้อมประกาศลิขสิทธิ์ (`THIRD-PARTY.txt`) แต่ภายในมี (และใน `resources/camera`) `EDSDK.dll` / `EdsImage.dll` ของ Canon — ต้องตรวจเงื่อนไขการแจกต่อของ Canon ก่อน *(อนุมาน: มีเงื่อนไขแยก)*
