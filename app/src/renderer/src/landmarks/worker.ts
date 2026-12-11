@@ -18,7 +18,8 @@ function landmarker(): Promise<FaceLandmarker> {
   return ready
 }
 
-/** the points (0..1 of the picture) of the biggest face in it, null = none */
+/** the points (0..1 of the picture) of the face at its centre, null = none. Main cuts each picture around one
+ *  face, so in a group photo a neighbour can show up near the edge, sometimes bigger: never take that one. */
 async function findMesh(url: string): Promise<[number, number][] | null> {
   // not <img>.decode(): it never finishes in a window that is not shown (this one never is)
   const res = await fetch(url)
@@ -27,12 +28,15 @@ async function findMesh(url: string): Promise<[number, number][] | null> {
   const r = (await landmarker()).detect(img)
   img.close()
   let best: [number, number][] | null = null
-  let bestSize = 0
+  let bestGap = Infinity
   for (const f of r.faceLandmarks) {
     const xs = f.map((p) => p.x)
-    const size = Math.max(...xs) - Math.min(...xs)
-    if (size > bestSize) {
-      bestSize = size
+    const ys = f.map((p) => p.y)
+    const cx = (Math.max(...xs) + Math.min(...xs)) / 2
+    const cy = (Math.max(...ys) + Math.min(...ys)) / 2
+    const gap = Math.hypot(cx - 0.5, cy - 0.5)
+    if (gap < bestGap) {
+      bestGap = gap
       best = f.map((p) => [p.x, p.y])
     }
   }
