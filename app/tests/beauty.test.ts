@@ -118,6 +118,23 @@ describe('pimple removal with face points (CHG-058)', () => {
   })
 })
 
+describe('smoothing stays on the faces (CHG-059)', () => {
+  it('skin-coloured cloth far from the face keeps its texture', async () => {
+    const c = createCanvas(400, 200)
+    const g = c.getContext('2d')
+    for (let y = 0; y < 200; y++) for (let x = 0; x < 400; x++) {
+      const v = (x * 7 + y * 13) % 9
+      g.fillStyle = `rgb(${215 + v},${175 + v},${155 + v})`
+      g.fillRect(x, y, 1, 1)
+    }
+    const cloth = g.getImageData(300, 50, 80, 100).data.slice()
+    const face = g.getImageData(60, 70, 40, 40).data.slice()
+    await retouch(c, [{ x: 40, y: 50, w: 80, h: 90 }], { smooth: 100, blemish: false })
+    expect(g.getImageData(300, 50, 80, 100).data).toEqual(cloth)
+    expect(g.getImageData(60, 70, 40, 40).data).not.toEqual(face)
+  })
+})
+
 describe('LandmarkFinder', () => {
   it('maps the points of each cut-out face back onto the whole photo, once per photo', async () => {
     let runs = 0

@@ -164,7 +164,7 @@ export class PhotoEditor {
       g.putImageData(img, 0, 0)
     }
     // the face points: for the beauty effects, and (CHG-058) to keep pimple removal off lips, eyes, nostrils and hair
-    const needPoints = this.landmarks && (this.beautyOn || e.blemish)
+    const needPoints = this.landmarks && (this.beautyOn || e.blemish || e.smooth > 0)
     const faces = needPoints || e.smooth > 0 || e.blemish ? await this.finder.of(key, () => loadImage(path)) : []
     const found = needPoints ? await this.landmarks!.of(key, () => loadImage(path), faces) : null
     const meshes = found?.map((m) => (m ? m.map(([x, y, z]): Point => [whole.x + x * whole.w, whole.y + y * whole.h, z === undefined ? undefined : z * whole.w]) : null))

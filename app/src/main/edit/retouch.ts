@@ -55,7 +55,7 @@ export async function retouch(
     }
   }
   if (e.smooth === 0) return
-  const layer = smoothLayer(canvas, faces, e.smooth)
+  const layer = smoothLayer(canvas, faces, e.smooth, meshes)
   await pauseForOthers()
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
   await blend(img, layer)
@@ -169,7 +169,7 @@ interface Layer {
 }
 
 /** An edge-keeping average (guided filter): flat skin becomes its surroundings, edges and features stay. */
-function smoothLayer(canvas: Canvas, faces: Face[], percent: number): Layer {
+function smoothLayer(canvas: Canvas, faces: Face[], percent: number, meshes?: (Mesh | null)[]): Layer {
   const s = Math.min(1, SMALL / Math.max(canvas.width, canvas.height))
   const w = Math.max(1, Math.round(canvas.width * s))
   const h = Math.max(1, Math.round(canvas.height * s))
@@ -177,6 +177,11 @@ function smoothLayer(canvas: Canvas, faces: Face[], percent: number): Layer {
   const small = faces.map((f) => ({ x: f.x * s, y: f.y * s, w: f.w * s, h: f.h * s }))
   const mask = boxBlur(skinMask(sp, small.length ? small.map((f) => skinOf(sp, w, h, f)) : [ANY_SKIN]), w, h, 1)
   const faceW = small.length ? median(small.map((f) => f.w)) : Math.min(w, h) * 0.2
+  // CHG-059: only the faces, not everything of a skin colour (clothes, wood, hair, walls, a bald head)
+  if (small.length) {
+    const near = faceAreas(w, h, s, faces, meshes)
+    for (let i = 0; i < mask.length; i++) mask[i] = mask[i]! * near[i]!
+  }
   const r = Math.max(1, Math.round(faceW * 0.045))
   const { amount, edge } = strength(percent)
 
@@ -553,6 +558,35 @@ function featureFree(m: Mesh, x0: number, y0: number, s: number, w: number, h: n
   const out = new Float32Array(w * h)
   for (let i = 0; i < out.length; i++) out[i] = d[i * 4]! / 255
   return out
+}
+
+/**
+ * On a w×h copy (s = its scale): 1 inside each face, soft at the edge. With the face points: the face outline;
+ * without: an ellipse around the detector's box. A face whose points could not be found (null) gets nothing.
+ */
+function faceAreas(w: number, h: number, s: number, faces: Face[], meshes?: (Mesh | null)[]): Plane {
+  const c = createCanvas(w, h)
+  const g = c.getContext('2d')
+  g.fillStyle = '#fff'
+  let soft = 1
+  for (const [i, f] of faces.entries()) {
+    const m = meshes ? (meshes[i] ?? null) : undefined
+    if (m === null) continue
+    g.beginPath()
+    if (m) {
+      OVAL.forEach((k, j) => (j ? g.lineTo(m[k]![0] * s, m[k]![1] * s) : g.moveTo(m[k]![0] * s, m[k]![1] * s)))
+      g.closePath()
+      soft = Math.max(soft, Math.hypot(m[454]![0] - m[234]![0], m[454]![1] - m[234]![1]) * s * 0.04)
+    } else {
+      g.ellipse((f.x + f.w / 2) * s, (f.y + f.h * 0.45) * s, f.w * 0.62 * s, f.h * 0.68 * s, 0, 0, Math.PI * 2)
+      soft = Math.max(soft, f.w * s * 0.06)
+    }
+    g.fill()
+  }
+  const d = g.getImageData(0, 0, w, h).data
+  const out = new Float32Array(w * h)
+  for (let i = 0; i < out.length; i++) out[i] = d[i * 4]! / 255
+  return boxBlur(boxBlur(out, w, h, Math.round(soft)), w, h, Math.round(soft))
 }
 
 /** Parts of the detector's box (brows at the top third, chin at the bottom). */
