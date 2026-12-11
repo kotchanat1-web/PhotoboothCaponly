@@ -3,6 +3,7 @@ import { GRAPHIC_KEYS, GRAPHIC_NAMES, type GraphicsInfo, type KioskSettings, typ
 import type { PrinterInfo, SwitchAction, SwitchInfo } from '../../../shared/studio'
 import type { Snapshot } from '../../../shared/types'
 import { CameraBar } from '../event/CameraBar'
+import { LiveView } from '../liveview'
 import './settings.css'
 
 // DEC-055: the kiosk's settings window (right click → ตั้งค่า / พิมพ์รูปซ้ำ), tabs like the old booth program.
@@ -94,6 +95,7 @@ function Num({ label, value, onChange, min = 0, max = 9999, unit }: { label: str
 /** "Camera Settings" of the old program: the camera's own values, used at once (DEC-055) */
 function LiveCamera() {
   const [s, setS] = useState<Snapshot | null>(null)
+  const [preview, setPreview] = useState(false)
   useEffect(() => {
     const load = () => void window.booth.getSnapshot().then(setS)
     load()
@@ -104,6 +106,14 @@ function LiveCamera() {
   return (
     <div className="se-camera">
       <CameraBar s={s} />
+      <button className="se-preview-btn" onClick={() => setPreview(!preview)}>
+        {preview ? 'ปิดภาพกล้อง' : 'เปิดภาพกล้อง (Preview)'}
+      </button>
+      {preview && (
+        <div className="se-preview">
+          <LiveView cfg={s.liveView} />
+        </div>
+      )}
       <p className="se-hint">ค่ากล้องเปลี่ยนทันที ไม่ต้องกดบันทึก (โปรแกรมจำไว้ใช้ครั้งหน้า) ถ่ายทดสอบได้เมื่อไม่มีลูกค้าใช้ตู้</p>
     </div>
   )
@@ -130,6 +140,25 @@ function General({ s, change }: { s: KioskSettings; change: (s: KioskSettings) =
           <input type="checkbox" checked={s.motion} onChange={(e) => change({ ...s, motion: e.target.checked })} />
           <em>วิดีโอในกรอบ + ภาพเคลื่อนไหว ให้ลูกค้าโหลดจาก QR</em>
         </label>
+      </fieldset>
+      <fieldset>
+        <legend>แต่งรูป (ใช้กับทุกรูปที่ถ่าย)</legend>
+        <label className="se-field">
+          <span>หน้าใส</span>
+          <input type="range" min={0} max={100} step={5} value={s.edit.smooth} onChange={(e) => change({ ...s, edit: { ...s.edit, smooth: Number(e.target.value) } })} />
+          <em>{s.edit.smooth === 0 ? 'ปิด' : `${s.edit.smooth}%`}</em>
+        </label>
+        <label className="se-field">
+          <span>ลบสิว</span>
+          <input type="checkbox" checked={s.edit.blemish} onChange={(e) => change({ ...s, edit: { ...s.edit, blemish: e.target.checked } })} />
+          <em>ลบสิวบนใบหน้าอัตโนมัติ</em>
+        </label>
+        <label className="se-field">
+          <span>ให้ลูกค้าปรับเอง</span>
+          <input type="checkbox" checked={s.edit.customerChooses} onChange={(e) => change({ ...s, edit: { ...s.edit, customerChooses: e.target.checked } })} />
+          <em>{s.edit.customerChooses ? 'มีหน้าให้ลูกค้าเลือกฟิลเตอร์/หน้าใส/ลบสิว เริ่มจากค่าด้านบน' : 'ไม่ถาม ใช้ค่าด้านบนกับทุกรูป'}</em>
+        </label>
+        <p className="se-hint">กดบันทึกแล้วใช้ได้ทันทีตั้งแต่รอบถัดไป ไม่ต้องเริ่มโปรแกรมใหม่</p>
       </fieldset>
       <fieldset>
         <legend>ชำระเงิน</legend>

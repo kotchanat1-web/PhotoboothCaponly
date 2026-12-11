@@ -1025,6 +1025,7 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
       reviewSec: c.timeoutsSec.review,
       qrExpirySec: c.payment.qrExpirySec,
       motion: c.motion.enabled,
+      edit: { smooth: c.edit.smooth, blemish: c.edit.blemish, customerChooses: c.edit.boothStep },
       relay: {
         driver: c.relay.driver,
         port: c.relay.serial.port,
@@ -1055,6 +1056,7 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
       timeoutsSec: { review: n(s.reviewSec) },
       payment: { qrExpirySec: n(s.qrExpirySec) },
       motion: { enabled: s.motion === true },
+      edit: { smooth: n(s.edit.smooth), blemish: s.edit.blemish === true, boothStep: s.edit.customerChooses === true },
       camera: { powerCycle: { everyRounds: n(ch.everyRounds) } },
       relay: {
         driver: ch.driver,
@@ -1063,8 +1065,14 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
         channels: { shootLights: ch.shootLights.map(n), cameraPower: n(ch.cameraPower), printerPower: n(ch.printerPower), cabinetLight: n(ch.cabinetLight), sessionActive: free('sessionActive'), paid: free('paid') }
       }
     })
-    if (!error) logger.log('info', 'kiosk.settings_saved', {})
-    return error
+    if (error) return error
+    logger.log('info', 'kiosk.settings_saved', {})
+    // DEC-056: the retouching counts from the next round, without a restart
+    config.edit.smooth = n(s.edit.smooth)
+    config.edit.blemish = s.edit.blemish === true
+    config.edit.boothStep = s.edit.customerChooses === true
+    machine.eventEditChanged()
+    return null
   })
   ipcMain.handle('settings:restart', () => {
     if (!free()) return 'รอให้ลูกค้าใช้ตู้เสร็จก่อน'
@@ -1148,7 +1156,9 @@ app.on('will-quit', (e) => {
   // a switch that does not answer must not keep the program open
   void Promise.race([done, new Promise((r) => setTimeout(r, 5000))]).finally(() => {
     logger.log('info', 'app.lights_off_done')
-    app.quit()
+    // ISS: after a close from outside (Browser.close) a second app.quit() here did nothing and the program
+    // stayed open without windows; every before-quit / will-quit step has run by now, so leave directly
+    app.exit(0)
   })
 })
 process.on('uncaughtException', (e) => logger.log('error', 'uncaught', { error: String(e), stack: e.stack }))

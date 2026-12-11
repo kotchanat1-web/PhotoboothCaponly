@@ -40,3 +40,5 @@ body:has(.se) { background: #f4f1ea; color: #222; user-select: text; -webkit-use
 .se .ev-test-now { background: #ffd166; }
 .se .ev-testshot img { border-color: #c9c1b0; max-height: 300px; }
 .se-camera .se-hint { margin: 0 0 6px; }
+.se-preview-btn { margin: 0 0 8px; }
+.se-preview { height: 360px; background: #000; border-radius: 6px; overflow: hidden; margin-bottom: 8px; }

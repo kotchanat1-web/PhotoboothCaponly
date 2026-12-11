@@ -38,6 +38,8 @@ export interface KioskSettings {
   qrExpirySec: number
   /** DEC-035: video in the frame + moving picture (the old "Create video") */
   motion: boolean
+  /** DEC-056: retouching of every kiosk photo (edit.smooth / blemish); customerChooses = edit.boothStep */
+  edit: { smooth: number; blemish: boolean; customerChooses: boolean }
   relay: {
     driver: 'mock' | 'none' | 'serial' | 'http'
     port: string
