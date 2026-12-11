@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import type { BoothConfig } from './config'
 import type { CameraDriver, CameraStatus } from './drivers/camera'
 import type { PaymentProvider } from './drivers/payment'
-import type { PrinterDriver } from './drivers/printer'
+import type { PrinterDriver, PrinterStatus } from './drivers/printer'
 import type { RelayDriver } from './drivers/relay'
 import type { Logger } from './logger'
 import { priceFor } from './pricing'
@@ -41,6 +41,11 @@ export interface MachineDeps {
 }
 
 const PRE_PAYMENT: StateName[] = ['SelectPayment', 'SelectQty', 'EnterCoupon']
+/** DEC-054: the photo lights burn from payment (template choice) until the last photo is accepted */
+const LIGHT_STATES: StateName[] = ['SelectTemplate', 'Instruction', 'Countdown', 'Shooting', 'RecoverCamera', 'Review']
+/** DEC-054: lights switched on one after the other, so they do not all draw their starting current at once */
+const LIGHT_STAGGER_MS = 150
+const PRINTER_POLL_MS = 2000
 /** DEC-041: how long before the shot the camera is told to focus */
 const FOCUS_LEAD_MS = 2000
 
@@ -71,6 +76,14 @@ export class BoothMachine {
   private cameraSize: { w: number; h: number } | null = null
   /** DEC-036: event mode starts with the operator's frame; it is used once the devices are ready */
   private pendingTemplate: string | null = null
+  /** DEC-054: what the photo lights were last told (null = nothing yet → the first state switches them) */
+  private lightsOn: boolean | null = null
+  private lightsJob: Promise<void> = Promise.resolve()
+  /** DEC-054: rounds with photos since the camera was last powered off and on */
+  private roundsSinceCycle = 0
+  private cameraCycle: Promise<void> | null = null
+  /** DEC-054: until when a printer that was just switched on may still be starting */
+  private printerReadyBy = 0
 
   constructor(private d: MachineDeps) {
     this.now = d.now ?? Date.now
@@ -137,6 +150,11 @@ export class BoothMachine {
 
   async start(): Promise<void> {
     void this.relay('cabinetLight', true) // lights never hold up the booth, a switch may be out of reach
+    const printer = this.d.config.relay.channels.printerPower
+    if (printer) {
+      this.printerReadyBy = this.now() + this.d.config.relay.printerBootSec * 1000
+      void this.setChannel(printer, true, 'printerPower')
+    }
     this.enter('Idle')
     void this.reportUnclaimedPayments()
   }
@@ -262,6 +280,7 @@ export class BoothMachine {
     if (opts.keepDeadline && prevDeadline !== null) this.armTimerAt(state, prevDeadline)
     else this.armTimer(state)
     this.emit()
+    this.updateLights(state)
 
     const epoch = this.epoch
     if (state === 'Idle') void this.onIdle()
@@ -290,18 +309,58 @@ export class BoothMachine {
     this.emit()
     void this.relay('paid', false)
     void this.relay('sessionActive', false)
+    const every = this.d.config.camera.powerCycle.everyRounds
+    if (every > 0 && this.roundsSinceCycle >= every && !this.cameraCycle) {
+      this.roundsSinceCycle = 0
+      this.cameraCycle = this.cycleCamera().finally(() => (this.cameraCycle = null))
+    }
+  }
+
+  /** DEC-054: a fresh start for the camera while nobody is using the booth; the next round waits for it */
+  private async cycleCamera(): Promise<void> {
+    const pc = this.d.config.camera.powerCycle
+    this.d.logger.log('info', 'camera.routine_power_cycle', { everyRounds: pc.everyRounds })
+    await this.relay('cameraPower', false)
+    await this.sleep(pc.offMs)
+    await this.relay('cameraPower', true)
+    await this.sleep(pc.bootMs)
+  }
+
+  /** DEC-054: photo lights follow the state; commands go out in order, so a quick on → off ends off */
+  private updateLights(state: StateName): void {
+    const want = LIGHT_STATES.includes(state)
+    if (want === this.lightsOn) return
+    this.lightsOn = want
+    this.lightsJob = this.lightsJob.then(() => this.switchLights(want))
+  }
+
+  private async switchLights(on: boolean): Promise<void> {
+    const channels = this.d.config.relay.channels.shootLights
+    for (const [i, ch] of channels.entries()) {
+      if (on && i > 0) await this.sleep(LIGHT_STAGGER_MS)
+      await this.setChannel(ch, on, 'shootLights')
+    }
+  }
+
+  /** DEC-054: the program is closing — photo lights off (the printer and camera keep their power) */
+  async lightsOff(): Promise<void> {
+    this.lightsOn = false
+    this.lightsJob = this.lightsJob.then(() => this.switchLights(false))
+    await this.lightsJob
   }
 
   private async checkDevices(epoch: number): Promise<void> {
+    if (this.cameraCycle) await this.cameraCycle
+    if (epoch !== this.epoch) return
     const cam = await this.detectCameraWithRecovery(epoch)
     if (epoch !== this.epoch) return
     if (!cam.ready) return this.deviceError('CAMERA_NOT_READY', `กล้องไม่พร้อม: ${cam.error ?? 'unknown'}`)
 
-    let printer
-    try {
-      printer = await this.d.printer.status()
-    } catch (e) {
-      printer = { ready: false, error: String(e) }
+    let printer = await this.printerStatus()
+    // DEC-054: a printer switched on with the program needs a while before Windows sees it
+    while (!printer.ready && this.now() < this.printerReadyBy && epoch === this.epoch) {
+      await this.sleep(PRINTER_POLL_MS)
+      printer = await this.printerStatus()
     }
     if (epoch !== this.epoch) return
     if (!printer.ready) return this.deviceError('PRINTER_NOT_READY', `ปริ้นเตอร์ไม่พร้อม: ${printer.error ?? 'unknown'}`)
@@ -349,6 +408,14 @@ export class BoothMachine {
       status = await this.safeDetect()
     }
     return status
+  }
+
+  private async printerStatus(): Promise<PrinterStatus> {
+    try {
+      return await this.d.printer.status()
+    } catch (e) {
+      return { ready: false, error: String(e) }
+    }
   }
 
   private async safeDetect(): Promise<CameraStatus> {
@@ -743,6 +810,7 @@ export class BoothMachine {
   }
 
   private finishCapture(): void {
+    this.roundsSinceCycle++
     this.note('capture.done', `${this.record?.captures.length ?? 0} shots`)
     // DEC-036: events print with the event's own settings, no step in between
     this.enter(this.d.config.edit.boothStep && this.d.config.mode === 'kiosk' ? 'SelectFilter' : 'Compose')
@@ -821,11 +889,16 @@ export class BoothMachine {
     }
   }
 
-  private async relay(name: keyof BoothConfig['relay']['channels'], on: boolean): Promise<void> {
+  private relay(name: 'cabinetLight' | 'sessionActive' | 'paid' | 'cameraPower', on: boolean): Promise<void> {
+    return this.setChannel(this.d.config.relay.channels[name], on, name)
+  }
+
+  private async setChannel(channel: number, on: boolean, name: string): Promise<void> {
+    if (!channel) return // DEC-054: 0 = nothing on a relay for this job
     try {
-      await this.d.relay.set(this.d.config.relay.channels[name], on)
+      await this.d.relay.set(channel, on)
     } catch (e) {
-      this.d.logger.log('error', 'relay.failed', { name, on, error: String(e) })
+      this.d.logger.log('error', 'relay.failed', { name, channel, on, error: String(e) })
     }
   }
 

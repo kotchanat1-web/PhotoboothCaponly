@@ -699,6 +699,7 @@ async function main(): Promise<void> {
 
   const payment = createPayment()
   const machine = createMachine(payment)
+  lightsOff = () => machine.lightsOff()
   if (builtin ?? digicam) {
     machine.setLiveViewLook(lookStore.shown, lookStore.simulate)
     onLook = (l, on) => machine.setLiveViewLook(l, on)
@@ -940,11 +941,16 @@ async function main(): Promise<void> {
 }
 
 app.on('window-all-closed', () => app.quit())
-// a reset that was cut short would leave the camera or the lights without power
+// a reset that was cut short would leave the camera or the lights without power; DEC-054: the photo lights go off
+let lightsOff: (() => Promise<void>) | null = null
 app.on('will-quit', (e) => {
-  if (!switches.busy) return
+  const off = lightsOff
+  if (!off && !switches.busy) return
+  lightsOff = null
   e.preventDefault()
-  void switches.close().finally(() => app.quit())
+  const done = (off ? off() : Promise.resolve()).catch(() => undefined).then(() => switches.close())
+  // a switch that does not answer must not keep the program open
+  void Promise.race([done, new Promise((r) => setTimeout(r, 5000))]).finally(() => app.quit())
 })
 process.on('uncaughtException', (e) => logger.log('error', 'uncaught', { error: String(e), stack: e.stack }))
 process.on('unhandledRejection', (e) => logger.log('error', 'unhandled_rejection', { error: String(e) }))

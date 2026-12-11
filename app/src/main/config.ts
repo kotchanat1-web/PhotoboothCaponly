@@ -40,7 +40,8 @@ export interface BoothConfig {
     rotation: number
     /** W1/W2 (DEC-015): deviceLabel = part of the camera name, e.g. "EOS Webcam Utility"; empty = first camera */
     webcam: { deviceLabel: string; idealWidth: number; idealHeight: number }
-    powerCycle: { enabled: boolean; maxAttempts: number; offMs: number; bootMs: number }
+    /** everyRounds (DEC-054): also power-cycle the camera after every N rounds with photos, while the booth is free; 0 = never */
+    powerCycle: { enabled: boolean; maxAttempts: number; offMs: number; bootMs: number; everyRounds: number }
     /** DEC-016: DSLR via digiCamControl web server; exposure values "" = leave as set on the camera (CAM-1).
      *  exposure and captureTimeoutMs also count for the driver "builtin" */
     digicam: {
@@ -71,8 +72,13 @@ export interface BoothConfig {
     resetOffMs: number
     /** channel number → what hangs on it; the addresses are only for driver "http"; null = not there */
     switches: Record<string, { name: string; onUrl?: string; offUrl?: string } | null>
-    /** which channel the booth uses for what */
-    channels: { cabinetLight: number; sessionActive: number; paid: number; cameraPower: number }
+    /**
+     * which channel the booth uses for what. DEC-054: shootLights = the photo lights, on from payment until the last
+     * photo is accepted; printerPower = the printer, switched on when the program starts (0 = not on a relay)
+     */
+    channels: { cabinetLight: number; sessionActive: number; paid: number; cameraPower: number; shootLights: number[]; printerPower: number }
+    /** DEC-054: how long a printer just switched on may take before Windows reports it ready */
+    printerBootSec: number
   }
   /**
    * DEC-030, colour looks and retouching. looks = ids offered (Event: until staff choose others on the setup page),
@@ -206,6 +212,14 @@ export function validateConfig(c: BoothConfig): string[] {
   if (relay.driver === 'serial' && !/^COM\d+$/i.test(relay.serial.port)) errors.push('relay.serial.port must look like "COM3"')
   if (relay.driver === 'serial' && !(relay.serial.baudRate > 0)) errors.push('relay.serial.baudRate must be > 0')
   if (!(relay.resetOffMs >= 1000 && relay.resetOffMs <= 60_000)) errors.push('relay.resetOffMs must be 1000-60000')
+  const channel = (n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 255
+  if (!Array.isArray(relay.channels.shootLights) || !relay.channels.shootLights.every(channel)) errors.push('relay.channels.shootLights must be a list of channel numbers 1-255')
+  for (const k of ['cabinetLight', 'sessionActive', 'paid', 'cameraPower', 'printerPower'] as const) {
+    if (relay.channels[k] !== 0 && !channel(relay.channels[k])) errors.push(`relay.channels.${k} must be 0 or a channel number 1-255`)
+  }
+  if (!(relay.printerBootSec >= 0 && relay.printerBootSec <= 300)) errors.push('relay.printerBootSec must be 0-300')
+  const every = c.camera.powerCycle.everyRounds
+  if (!Number.isInteger(every) || every < 0) errors.push('camera.powerCycle.everyRounds must be an integer >= 0')
   for (const [ch, s] of Object.entries(relay.switches)) {
     if (!/^([1-9]\d?|1\d\d|2[0-4]\d|25[0-5])$/.test(ch)) errors.push(`relay.switches: "${ch}" must be a channel number 1-255`)
     if (!s) continue

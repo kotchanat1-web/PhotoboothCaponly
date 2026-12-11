@@ -724,3 +724,123 @@ describe('DEC-051: the live view shows what goes into the frame', () => {
     expect(ctx.m.snapshot.session?.slotAspects).toEqual([1, 1, 1])
   })
 })
+
+describe('DEC-054 — photo lights, printer power, routine camera reset', () => {
+  const relayOf = (relay: { set: (c: number, on: boolean) => Promise<void> }) => {
+    const log: string[] = []
+    const set = relay.set.bind(relay)
+    relay.set = async (c, on) => {
+      log.push(`${c}${on ? '+' : '-'}`)
+      await set(c, on)
+    }
+    return log
+  }
+
+  it('lights are off while waiting, on from payment through retakes, off once the last photo is accepted', async () => {
+    const ctx = setup({ mode: 'kiosk', relay: { channels: { shootLights: [5, 6] } }, capture: { maxRetakes: 1 } })
+    const log = relayOf(ctx.relay)
+    await toWaitPayment(ctx)
+    expect(ctx.relay.state.get(5)).toBe(false) // switched off at start, in case they were left on
+    expect(ctx.relay.state.get(6)).toBe(false)
+    ctx.payment.simulatePaid(ctx.m.snapshot.payment!.chargeId)
+    await tick(1000)
+    expect(ctx.m.snapshot.state).toBe('SelectTemplate')
+    expect([ctx.relay.state.get(5), ctx.relay.state.get(6)]).toEqual([true, true])
+
+    ctx.m.dispatch({ type: 'SELECT_TEMPLATE', id: 't1' })
+    ctx.m.dispatch({ type: 'START_CAPTURE' })
+    await tick(ctx.config.capture.countdownSec * 1000)
+    expect(ctx.m.snapshot.state).toBe('Review')
+    ctx.m.dispatch({ type: 'RETAKE' })
+    await tick(ctx.config.capture.countdownSec * 1000)
+    expect(ctx.m.snapshot.state).toBe('Review')
+    expect(ctx.relay.state.get(5)).toBe(true) // still on for the retake
+    ctx.m.dispatch({ type: 'ACCEPT_SHOT' })
+    await tick(1000)
+    expect(ctx.m.snapshot.state).not.toBe('Review')
+    expect([ctx.relay.state.get(5), ctx.relay.state.get(6)]).toEqual([false, false])
+    // each switched once per change: off at start, on at payment, off after the photos
+    expect(log.filter((l) => l.startsWith('5'))).toEqual(['5-', '5+', '5-'])
+  })
+
+  it('lights go off when a paid round ends in an error', async () => {
+    const ctx = setup({ mode: 'kiosk', relay: { channels: { shootLights: [5] } }, capture: { retries: 0 } })
+    await toWaitPayment(ctx)
+    ctx.payment.simulatePaid(ctx.m.snapshot.payment!.chargeId)
+    await tick()
+    ctx.camera.captureImpl = async () => {
+      throw new Error('busy')
+    }
+    ctx.m.dispatch({ type: 'SELECT_TEMPLATE', id: 't1' })
+    ctx.m.dispatch({ type: 'START_CAPTURE' })
+    await tick(ctx.config.capture.countdownSec * 1000)
+    expect(ctx.m.snapshot.state).toBe('Error')
+    expect(ctx.relay.state.get(5)).toBe(false)
+  })
+
+  it('lightsOff() switches them off when the program closes', async () => {
+    const ctx = setup({ mode: 'kiosk', relay: { channels: { shootLights: [5] } } })
+    await toWaitPayment(ctx)
+    ctx.payment.simulatePaid(ctx.m.snapshot.payment!.chargeId)
+    await tick()
+    expect(ctx.relay.state.get(5)).toBe(true)
+    await ctx.m.lightsOff()
+    expect(ctx.relay.state.get(5)).toBe(false)
+  })
+
+  it('switches the printer on at start and waits for it before taking money', async () => {
+    const ctx = setup({ mode: 'kiosk', relay: { channels: { printerPower: 7 }, printerBootSec: 30 } })
+    ctx.printer.ready = false
+    await ctx.m.start()
+    expect(ctx.relay.state.get(7)).toBe(true)
+    ctx.m.dispatch({ type: 'TOUCH' })
+    await tick(4000)
+    expect(ctx.m.snapshot.state).toBe('CheckDevices')
+    ctx.printer.ready = true
+    await tick(2000)
+    expect(ctx.m.snapshot.state).toBe('SelectPayment')
+  })
+
+  it('a printer that never comes up still ends in DeviceError after printerBootSec', async () => {
+    const ctx = setup({ mode: 'kiosk', relay: { channels: { printerPower: 7 }, printerBootSec: 10 } })
+    ctx.printer.ready = false
+    await ctx.m.start()
+    ctx.m.dispatch({ type: 'TOUCH' })
+    await tick(12_000)
+    expect(ctx.m.snapshot.state).toBe('DeviceError')
+  })
+
+  it('power-cycles the camera after every N rounds, and the next customer waits for it', async () => {
+    const ctx = setup({ mode: 'kiosk', camera: { powerCycle: { everyRounds: 1, offMs: 3000, bootMs: 8000 } } })
+    const log = relayOf(ctx.relay)
+    await toWaitPayment(ctx)
+    ctx.payment.simulatePaid(ctx.m.snapshot.payment!.chargeId)
+    await tick()
+    ctx.m.dispatch({ type: 'SELECT_TEMPLATE', id: 't1' })
+    await shootAll(ctx, 1)
+    ctx.m.dispatch({ type: 'FINISH' })
+    await tick()
+    expect(ctx.m.snapshot.state).toBe('Idle')
+    expect(ctx.relay.state.get(4)).toBe(false)
+    ctx.m.dispatch({ type: 'TOUCH' })
+    await tick(3000)
+    expect(ctx.relay.state.get(4)).toBe(true)
+    expect(ctx.m.snapshot.state).toBe('CheckDevices') // camera still booting
+    await tick(8000)
+    expect(ctx.m.snapshot.state).toBe('SelectPayment')
+    expect(log.filter((l) => l.startsWith('4'))).toEqual(['4-', '4+'])
+  })
+
+  it('does not reset the camera when everyRounds is 0 (default)', async () => {
+    const ctx = setup({ mode: 'kiosk' })
+    const log = relayOf(ctx.relay)
+    await toWaitPayment(ctx)
+    ctx.payment.simulatePaid(ctx.m.snapshot.payment!.chargeId)
+    await tick()
+    ctx.m.dispatch({ type: 'SELECT_TEMPLATE', id: 't1' })
+    await shootAll(ctx, 1)
+    ctx.m.dispatch({ type: 'FINISH' })
+    await tick(20_000)
+    expect(log.filter((l) => l.startsWith('4'))).toEqual([])
+  })
+})

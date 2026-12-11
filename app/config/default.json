@@ -27,7 +27,7 @@
     "driver": "mock",
     "rotation": 0,
     "webcam": { "deviceLabel": "", "idealWidth": 3840, "idealHeight": 2160 },
-    "powerCycle": { "enabled": true, "maxAttempts": 2, "offMs": 3000, "bootMs": 8000 },
+    "powerCycle": { "enabled": true, "maxAttempts": 2, "offMs": 3000, "bootMs": 8000, "everyRounds": 0 },
     "digicam": {
       "baseUrl": "http://127.0.0.1:5513",
       "captureTimeoutMs": 20000,
@@ -52,7 +52,8 @@
       "3": { "name": "ไฟจ่ายเงินแล้ว" },
       "4": { "name": "ไฟเลี้ยงกล้อง" }
     },
-    "channels": { "cabinetLight": 1, "sessionActive": 2, "paid": 3, "cameraPower": 4 }
+    "channels": { "cabinetLight": 1, "sessionActive": 2, "paid": 3, "cameraPower": 4, "shootLights": [], "printerPower": 0 },
+    "printerBootSec": 45
   },
   "edit": {
     "looks": ["bright", "soft", "warm", "film", "vintage", "gray"],
