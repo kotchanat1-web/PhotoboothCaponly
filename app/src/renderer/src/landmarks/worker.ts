@@ -20,10 +20,12 @@ function landmarker(): Promise<FaceLandmarker> {
 
 /** the points (0..1 of the picture) of the biggest face in it, null = none */
 async function findMesh(url: string): Promise<[number, number][] | null> {
-  const img = new Image()
-  img.src = url
-  await img.decode()
+  // not <img>.decode(): it never finishes in a window that is not shown (this one never is)
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`picture ${res.status}`)
+  const img = await createImageBitmap(await res.blob())
   const r = (await landmarker()).detect(img)
+  img.close()
   let best: [number, number][] | null = null
   let bestSize = 0
   for (const f of r.faceLandmarks) {
