@@ -20,7 +20,7 @@ export type MeshRunner = (jpeg: Buffer) => Promise<Point[] | null>
 export type FaceMesh = Point[]
 
 export class LandmarkFinder {
-  private known = new Map<string, Promise<FaceMesh[]>>()
+  private known = new Map<string, Promise<(FaceMesh | null)[] | null>>()
   private reported = false
 
   constructor(
@@ -28,14 +28,15 @@ export class LandmarkFinder {
     private logger: Logger
   ) {}
 
-  /** `faces` as parts (0..1) of the photo; a face whose points are not found is left out */
-  of(key: string, open: () => Promise<Image | Canvas>, faces: Face[]): Promise<FaceMesh[]> {
+  /** `faces` as parts (0..1) of the photo → their points in the same order, null where no face was found in the box
+   *  (the back of a head, a pattern); null for all = the finder could not look (CHG-058: then the old way is used) */
+  of(key: string, open: () => Promise<Image | Canvas>, faces: Face[]): Promise<(FaceMesh | null)[] | null> {
     const old = this.known.get(key)
     if (old) return old
     const found = (async () => {
       if (!faces.length) return []
       const img = await open()
-      const out: FaceMesh[] = []
+      const out: (FaceMesh | null)[] = []
       for (const f of faces) {
         const side = Math.max(f.w * img.width, f.h * img.height) * 2
         const cx = (f.x + f.w / 2) * img.width
@@ -49,15 +50,18 @@ export class LandmarkFinder {
         g.imageSmoothingQuality = 'high'
         g.drawImage(img, x, y, side, side, 0, 0, CROP_PX, CROP_PX)
         const pts = await this.run(Buffer.from(await c.encode('jpeg', 92)))
-        if (pts && pts.length >= 468)
-          out.push(pts.map(([px, py, pz]) => [(x + px * side) / img.width, (y + py * side) / img.height, pz === undefined ? undefined : (pz * side) / img.width]))
+        out.push(
+          pts && pts.length >= 468
+            ? pts.map(([px, py, pz]) => [(x + px * side) / img.width, (y + py * side) / img.height, pz === undefined ? undefined : (pz * side) / img.width])
+            : null
+        )
       }
       return out
     })().catch((e: unknown) => {
       // no points = the photo is printed without these effects; never a reason to lose a print
       if (!this.reported) this.logger.log('error', 'landmarks.failed', { error: String(e) })
       this.reported = true
-      return []
+      return null
     })
     this.known.set(key, found)
     if (this.known.size > 300) this.known.delete(this.known.keys().next().value!)

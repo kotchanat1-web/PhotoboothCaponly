@@ -2,6 +2,7 @@ import { createCanvas } from '@napi-rs/canvas'
 import { describe, expect, it } from 'vitest'
 import { beautifyFace, polygonMask, scale, shapeShare, translate, turnOf, type Mesh } from '../src/main/edit/beauty'
 import { LandmarkFinder } from '../src/main/edit/landmarks'
+import { retouch } from '../src/main/edit/retouch'
 import type { Pixels } from '../src/main/edit/pixels'
 
 // DEC-057
@@ -101,6 +102,22 @@ describe('face warps', () => {
   })
 })
 
+describe('pimple removal with face points (CHG-058)', () => {
+  it('a box where no face was found (the back of a head) is left alone', async () => {
+    const c = createCanvas(200, 200)
+    const g = c.getContext('2d')
+    g.fillStyle = 'rgb(220,180,160)'
+    g.fillRect(0, 0, 200, 200)
+    g.fillStyle = 'rgb(200,120,110)'
+    g.beginPath()
+    g.arc(100, 110, 3, 0, Math.PI * 2)
+    g.fill()
+    const before = g.getImageData(0, 0, 200, 200).data.slice()
+    await retouch(c, [{ x: 50, y: 50, w: 100, h: 110 }], { smooth: 0, blemish: true }, [null])
+    expect(g.getImageData(0, 0, 200, 200).data).toEqual(before)
+  })
+})
+
 describe('LandmarkFinder', () => {
   it('maps the points of each cut-out face back onto the whole photo, once per photo', async () => {
     let runs = 0
@@ -115,14 +132,26 @@ describe('LandmarkFinder', () => {
     await finder.of('k', async () => img, faces)
     expect(runs).toBe(1)
     expect(a).toHaveLength(1)
-    expect(a[0]![0]![0]).toBeCloseTo(0.15)
-    expect(a[0]![0]![1]).toBeCloseTo(0.3)
+    expect(a![0]![0]![0]).toBeCloseTo(0.15)
+    expect(a![0]![0]![1]).toBeCloseTo(0.3)
   })
 
-  it('a failing finder gives no points instead of an error', async () => {
+  it('a box without a face keeps its place as null (CHG-058)', async () => {
+    let n = 0
+    const finder = new LandmarkFinder(async () => (n++ === 0 ? null : Array.from({ length: 478 }, () => [0.5, 0.5] as [number, number])), noLog)
+    const a = await finder.of('k', async () => createCanvas(400, 200), [
+      { x: 0.1, y: 0.2, w: 0.1, h: 0.2 },
+      { x: 0.6, y: 0.2, w: 0.1, h: 0.2 }
+    ])
+    expect(a).toHaveLength(2)
+    expect(a![0]).toBeNull()
+    expect(a![1]![0]![0]).toBeCloseTo(0.65)
+  })
+
+  it('a failing finder gives null (= use the old way) instead of an error', async () => {
     const finder = new LandmarkFinder(async () => {
       throw new Error('no wasm')
     }, noLog)
-    expect(await finder.of('k', async () => createCanvas(10, 10), [{ x: 0, y: 0, w: 1, h: 1 }])).toEqual([])
+    expect(await finder.of('k', async () => createCanvas(10, 10), [{ x: 0, y: 0, w: 1, h: 1 }])).toBeNull()
   })
 })

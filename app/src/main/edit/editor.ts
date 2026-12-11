@@ -3,7 +3,7 @@ import { createCanvas, loadImage, type Canvas } from '@napi-rs/canvas'
 import { hasBeauty, isEdited, NO_BEAUTY, type Beauty, type LookInfo, type PhotoEdit } from '../../shared/edit'
 import { renderTemplate, type Box, type SlotEdit } from '../compose'
 import type { TemplateDef } from '../templates'
-import { beautify, type Mesh } from './beauty'
+import { beautify, type Mesh, type Point } from './beauty'
 import type { FaceFinder } from './faces'
 import { overExposure, softenHighlights } from './highlights'
 import type { LandmarkFinder } from './landmarks'
@@ -163,19 +163,21 @@ export class PhotoEditor {
       await softenHighlights(img, burnt)
       g.putImageData(img, 0, 0)
     }
-    if (this.beautyOn) {
-      const beauty = this.beauty
-      const faces = await this.finder.of(key, () => loadImage(path))
-      const meshes = await this.landmarks!.of(key, () => loadImage(path), faces)
-      const here: Mesh[] = meshes.map((m) => m.map(([x, y, z]) => [whole.x + x * whole.w, whole.y + y * whole.h, z === undefined ? undefined : z * whole.w]))
-      await beautify(canvas, here, beauty)
-    }
+    // the face points: for the beauty effects, and (CHG-058) to keep pimple removal off lips, eyes, nostrils and hair
+    const needPoints = this.landmarks && (this.beautyOn || e.blemish)
+    const faces = needPoints || e.smooth > 0 || e.blemish ? await this.finder.of(key, () => loadImage(path)) : []
+    const found = needPoints ? await this.landmarks!.of(key, () => loadImage(path), faces) : null
+    const meshes = found?.map((m) => (m ? m.map(([x, y, z]): Point => [whole.x + x * whole.w, whole.y + y * whole.h, z === undefined ? undefined : z * whole.w]) : null))
+    if (this.beautyOn && meshes) await beautify(canvas, meshes.filter((m): m is Mesh => m !== null), this.beauty)
     if (e.smooth > 0 || e.blemish) {
-      const faces = await this.finder.of(key, () => loadImage(path))
-      const here = faces
-        .map((f) => ({ x: whole.x + f.x * whole.w, y: whole.y + f.y * whole.h, w: f.w * whole.w, h: f.h * whole.h }))
-        .filter((f) => f.x + f.w > 0 && f.y + f.h > 0 && f.x < canvas.width && f.y < canvas.height)
-      await retouch(canvas, here, e)
+      const boxes = faces.map((f) => ({ x: whole.x + f.x * whole.w, y: whole.y + f.y * whole.h, w: f.w * whole.w, h: f.h * whole.h }))
+      const keep = boxes.map((f) => f.x + f.w > 0 && f.y + f.h > 0 && f.x < canvas.width && f.y < canvas.height)
+      await retouch(
+        canvas,
+        boxes.filter((_, i) => keep[i]),
+        e,
+        meshes?.filter((_, i) => keep[i])
+      )
     }
     const look = this.all.find((l) => l.id === e.look)
     if (!look) return

@@ -1,5 +1,6 @@
 import { createCanvas, type Canvas } from '@napi-rs/canvas'
 import type { PhotoEdit } from '../../shared/edit'
+import type { Mesh } from './beauty'
 import { pauseForOthers, ROWS, type Pixels } from './pixels'
 
 // DEC-030: smooth skin and pimple removal, calculated on this PC.
@@ -34,11 +35,22 @@ function strength(percent: number): { amount: number; edge: number } {
   return { amount: a.amount + t * (b.amount - a.amount), edge: a.edge + t * (b.edge - a.edge) }
 }
 
-export async function retouch(canvas: Canvas, faces: Face[], e: Pick<PhotoEdit, 'smooth' | 'blemish'> & Partial<Pick<PhotoEdit, 'moles'>>): Promise<void> {
+/**
+ * `meshes`: the face points of each box, in pixels of `canvas` (CHG-058). With them pimples are only taken off the
+ * skin of the face, never off lips, eyes, brows, nostrils, the moustache or what is around the face; a box without
+ * points (the back of a head) is left alone. Without them at all (the finder could not look) the old way is used.
+ */
+export async function retouch(
+  canvas: Canvas,
+  faces: Face[],
+  e: Pick<PhotoEdit, 'smooth' | 'blemish'> & Partial<Pick<PhotoEdit, 'moles'>>,
+  meshes?: (Mesh | null)[]
+): Promise<void> {
   const ctx = canvas.getContext('2d')
   if (e.blemish) {
-    for (const f of faces) {
-      removeBlemishes(canvas, f, e.moles === true)
+    for (const [i, f] of faces.entries()) {
+      const mesh = meshes ? (meshes[i] ?? null) : undefined
+      if (mesh !== null) removeBlemishes(canvas, f, e.moles === true, mesh)
       await pauseForOthers()
     }
   }
@@ -226,7 +238,7 @@ function blendRow(d: Uint8ClampedArray, i: number, width: number, row: number, f
  * Anything large, long, very dark or next to something that is not skin (eyes, brows, lips, nostrils, beard) is left alone,
  * and so are dark moles unless asked for (DEC-033): they belong to the person. Red patches become paler.
  */
-function removeBlemishes(canvas: Canvas, face: Face, moles: boolean): void {
+function removeBlemishes(canvas: Canvas, face: Face, moles: boolean, mesh?: Mesh): void {
   // forehead included, the detector's box starts at the brows
   const x0 = Math.max(0, Math.floor(face.x - face.w * 0.15))
   const y0 = Math.max(0, Math.floor(face.y - face.h * 0.35))
@@ -237,7 +249,9 @@ function removeBlemishes(canvas: Canvas, face: Face, moles: boolean): void {
   const h = Math.round(area.h * s)
   const fw = face.w * s
   const sp = split(shrunk(canvas, area, w, h))
+  const free = mesh ? featureFree(mesh, x0, y0, s, w, h) : null
   const skin = skinMask(sp, [skinOf(sp, w, h, { x: (face.x - x0) * s, y: (face.y - y0) * s, w: fw, h: face.h * s })])
+  if (free) for (let i = 0; i < skin.length; i++) skin[i] = skin[i]! * free[i]!
   const n = w * h
   const around = Math.max(3, Math.round(fw * 0.05))
 
@@ -277,7 +291,7 @@ function removeBlemishes(canvas: Canvas, face: Face, moles: boolean): void {
       }
   }
   const spot = new Uint8Array(n)
-  for (let i = 0; i < n; i++) if (stands[i]! > 5 && base.total[i]! > 0.2) spot[i] = 1
+  for (let i = 0; i < n; i++) if (stands[i]! > 5 && base.total[i]! > 0.2 && (!free || free[i]! > 0.5)) spot[i] = 1
 
   const spots: Spot[] = []
   const maxSize = Math.max(4, fw * 0.1)
@@ -341,10 +355,15 @@ function removeBlemishes(canvas: Canvas, face: Face, moles: boolean): void {
     spots.push({ x: (left + right) / 2, y: (top + bottom) / 2, rx: bw * 0.65 + rim, ry: bh * 0.65 + rim })
   }
 
+  // CHG-058: many "spots" close together are stubble, pores or a pattern, not pimples
+  const crowd = fw * 0.05
+  const crowded = spots.map((p) => spots.filter((q) => q !== p && Math.hypot(q.x - p.x, q.y - p.y) < crowd).length >= 4)
+  for (let k = spots.length - 1; k >= 0; k--) if (crowded[k]) spots.splice(k, 1)
+
   const inSpot = new Uint8Array(n)
   for (const p of spots) forEllipse(p, w, h, (i) => (inSpot[i] = 1))
   base = surroundings(skin.map((v, i) => (inSpot[i] || dark(i) > 5 || red(i) > 2.5 ? 0 : v)))
-  const calm = redPatches(sp, skin, w, h, { x: (face.x - x0) * s, y: (face.y - y0) * s, w: fw, h: face.h * s })
+  const calm = redPatches(sp, skin, w, h, { x: (face.x - x0) * s, y: (face.y - y0) * s, w: fw, h: face.h * s }, free !== null)
   const low = sp.rgb.map((c) => boxBlur(c, w, h, 1))
 
   const ctx = canvas.getContext('2d')
@@ -444,7 +463,7 @@ function cleanNeighbour(p: Spot, w: number, h: number, flaw: (i: number) => numb
  * How much red to take out where skin is redder than the skin a little further away.
  * Compared over a short distance on purpose: rosy cheeks and make-up are wider than that and stay.
  */
-function redPatches(sp: Split, skin: Plane, w: number, h: number, f: Face): { cr: Plane; cb: Plane } {
+function redPatches(sp: Split, skin: Plane, w: number, h: number, f: Face, lipsKnown: boolean): { cr: Plane; cb: Plane } {
   const mean = (c: Plane, r: number, weight: Plane) => {
     const total = boxBlur(weight, w, h, r)
     return boxBlur(c.map((v, i) => v * weight[i]!), w, h, r).map((v, i) => v / Math.max(0.02, total[i]!))
@@ -455,7 +474,8 @@ function redPatches(sp: Split, skin: Plane, w: number, h: number, f: Face): { cr
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const i = y * w + x
-      const lips = Math.min(1, Math.max(0, 2.6 - 2 * Math.hypot((x - f.x - f.w * 0.5) / (f.w * 0.27), (y - f.y - f.h * 0.77) / (f.h * 0.11))))
+      // (the skin mask has no lips in it already when the face points are known)
+      const lips = lipsKnown ? 0 : Math.min(1, Math.max(0, 2.6 - 2 * Math.hypot((x - f.x - f.w * 0.5) / (f.w * 0.27), (y - f.y - f.h * 0.77) / (f.h * 0.11))))
       free[i] = skin[i]! * (1 - lips) * Math.min(1, Math.max(0, (inner[i]! - 0.75) / 0.2))
     }
   const close = Math.max(1, Math.round(f.w * 0.015))
@@ -472,6 +492,67 @@ function redPatches(sp: Split, skin: Plane, w: number, h: number, f: Face): { cr
   })
   const soft = (c: Plane) => boxBlur(c, w, h, Math.max(1, Math.round(f.w * 0.012)))
   return { cr: soft(part.map((v, i) => v * (here[i]! - normal[i]!))), cb: soft(part.map((v, i) => v * (blue[i]! - normalBlue[i]!))) }
+}
+
+// CHG-058: MediaPipe Face Mesh points
+const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
+const LIPS = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185]
+/** from the nostrils down to the upper lip: moustache, and the dark edge under the nose */
+const UNDER_NOSE = [61, 98, 2, 327, 291, 267, 0, 37]
+const EYES = [
+  [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246],
+  [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466]
+]
+const BROWS = [
+  [70, 63, 105, 66, 107, 55, 65, 52, 53, 46],
+  [300, 293, 334, 296, 336, 285, 295, 282, 283, 276]
+]
+/** around the nostrils and the wings of the nose (the tip of the nose stays free) */
+const NOSTRILS = [64, 294, 98, 327, 2, 97, 326, 240, 460]
+
+/**
+ * On the small copy: 1 = skin of this face where a pimple may be taken off, 0 = not (outside the face or its
+ * edge, lips, under the nose, eyes, brows, nostrils). Drawn, not computed point by point: a few shapes on a canvas.
+ */
+function featureFree(m: Mesh, x0: number, y0: number, s: number, w: number, h: number): Plane {
+  const at = (i: number): [number, number] => [(m[i]![0] - x0) * s, (m[i]![1] - y0) * s]
+  const fw = Math.hypot(at(454)[0] - at(234)[0], at(454)[1] - at(234)[1])
+  const c = createCanvas(w, h)
+  const g = c.getContext('2d')
+  const shape = (ix: number[]) => {
+    g.beginPath()
+    ix.forEach((i, k) => (k ? g.lineTo(...at(i)) : g.moveTo(...at(i))))
+    g.closePath()
+  }
+  g.fillStyle = '#fff'
+  shape(OVAL)
+  g.fill()
+  g.strokeStyle = '#000'
+  g.fillStyle = '#000'
+  g.lineJoin = 'round'
+  const off = (ix: number[], margin: number) => {
+    shape(ix)
+    g.fill()
+    g.lineWidth = 2 * margin * fw
+    g.stroke()
+  }
+  // its edge: jaw line, hair line, ears
+  shape(OVAL)
+  g.lineWidth = 2 * 0.025 * fw
+  g.stroke()
+  off(LIPS, 0.045)
+  off(UNDER_NOSE, 0.01)
+  for (const e of EYES) off(e, 0.045)
+  for (const b of BROWS) off(b, 0.03)
+  for (const i of NOSTRILS) {
+    g.beginPath()
+    g.arc(...at(i), fw * 0.065, 0, Math.PI * 2)
+    g.fill()
+  }
+  const d = g.getImageData(0, 0, w, h).data
+  const out = new Float32Array(w * h)
+  for (let i = 0; i < out.length; i++) out[i] = d[i * 4]! / 255
+  return out
 }
 
 /** Parts of the detector's box (brows at the top third, chin at the bottom). */
