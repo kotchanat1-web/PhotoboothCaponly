@@ -35,7 +35,7 @@ const LIPS_MAX = 0.24
 /** at 100: how strong the blush is in the middle of the cheek */
 const BLUSH_MAX = 0.16
 /** at 100: added to red / green / blue of the skin, and the gain of its saturation */
-const TONE_MAX = { r: 9, g: 3, b: -3, sat: 0.1 }
+const TONE_MAX = { r: 7, g: 3, b: -2, sat: 0.07 }
 
 const LIP_COLOUR: [number, number, number] = [184, 88, 98]
 const BLUSH_COLOUR: [number, number, number] = [236, 120, 128]
@@ -98,12 +98,31 @@ function middleAt(m: Mesh, y: number): number {
 }
 
 function slim(img: Pixels, m: Mesh, width: number, s: number): void {
-  const r = width * 0.22
-  for (const [i, weight] of SLIM) {
+  // one smooth field for all points: where their circles overlap the moves are averaged, not added up
+  // (added up, neighbouring points moved the jaw three times as far and tore the ears and the neck)
+  const r = width * 0.3
+  const r2 = r * r
+  const pts = SLIM.map(([i, weight]) => {
     const [x, y] = m[i]!
-    const k = SLIM_MAX * s * weight
-    translate(img, x, y, x + (middleAt(m, y) - x) * k, y, r)
-  }
+    return { x, y, dx: (middleAt(m, y) - x) * SLIM_MAX * s * weight }
+  })
+  const xs = pts.map((p) => p.x)
+  const ys = pts.map((p) => p.y)
+  const reach = r + 2
+  warpBox(img, Math.min(...xs) - reach, Math.min(...ys) - reach, Math.max(...xs) + reach, Math.max(...ys) + reach, (x, y) => {
+    let sum = 0
+    let move = 0
+    for (const p of pts) {
+      const d2 = (x - p.x) ** 2 + (y - p.y) ** 2
+      if (d2 >= r2) continue
+      const f = (1 - d2 / r2) ** 2
+      sum += f
+      move += f * p.dx
+    }
+    if (sum === 0) return null
+    // full move only close to a point, fading to nothing at the edge of the circles
+    return [x - (move / Math.max(sum, 1e-6)) * Math.min(1, sum), y]
+  })
 }
 
 function enlargeEye(img: Pixels, m: Mesh, [outer, inner, upper, lower]: [number, number, number, number], s: number): void {
@@ -144,11 +163,16 @@ export function scale(img: Pixels, cx: number, cy: number, r: number, a: number)
 
 /** For each pixel of the square around (cx, cy): where its colour comes from (null = stays) */
 function warp(img: Pixels, cx: number, cy: number, reach: number, from: (x: number, y: number) => [number, number] | null): void {
+  warpBox(img, cx - reach, cy - reach, cx + reach, cy + reach, from)
+}
+
+/** The same for every pixel of a box */
+function warpBox(img: Pixels, left: number, top: number, right: number, bottom: number, from: (x: number, y: number) => [number, number] | null): void {
   const { width: w, height: h, data } = img
-  const x0 = Math.max(0, Math.floor(cx - reach))
-  const y0 = Math.max(0, Math.floor(cy - reach))
-  const x1 = Math.min(w - 1, Math.ceil(cx + reach))
-  const y1 = Math.min(h - 1, Math.ceil(cy + reach))
+  const x0 = Math.max(0, Math.floor(left))
+  const y0 = Math.max(0, Math.floor(top))
+  const x1 = Math.min(w - 1, Math.ceil(right))
+  const y1 = Math.min(h - 1, Math.ceil(bottom))
   if (x1 - x0 < 1 || y1 - y0 < 1) return
   const sw = x1 - x0 + 1
   const src = new Uint8ClampedArray(sw * (y1 - y0 + 1) * 4)

@@ -32,6 +32,27 @@ describe('face warps', () => {
     expect(darkCount(p)).toBeGreaterThan(before)
   })
 
+  it('slim: neighbouring jaw points do not add up their moves (they tore the ears)', () => {
+    const w = 400
+    const p: Pixels = { width: w, height: w, data: new Uint8ClampedArray(w * w * 4) }
+    for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) p.data[(y * w + x) * 4] = x * 0.5
+    const before = p.data.slice()
+    // face 200 wide around x = 200; the jaw points of each side close together, 100 from the middle
+    const mesh: Mesh = Array.from({ length: 478 }, () => [200, 200])
+    mesh[10] = [200, 80]
+    mesh[152] = [200, 320]
+    mesh[234] = [100, 180]
+    mesh[454] = [300, 180]
+    ;[93, 132, 58, 172, 136, 150].forEach((i, k) => (mesh[i] = [100, 200 + k * 12]))
+    ;[323, 361, 288, 397, 365, 379].forEach((i, k) => (mesh[i] = [300, 200 + k * 12]))
+    beautifyFace(p, mesh, { slim: 100, eyes: 0, makeup: 0, tone: 0 })
+    let most = 0
+    for (let i = 0; i < w * w; i++) most = Math.max(most, Math.abs(p.data[i * 4]! - before[i * 4]!))
+    // at most one point's move: 7.5% of 100 px = 7.5 px = 3.75 in this red ramp (+ rounding)
+    expect(most).toBeGreaterThan(2)
+    expect(most).toBeLessThanOrEqual(5)
+  })
+
   it('polygon mask: inside the first, outside the hole', () => {
     const sq = (c: number, r: number): [number, number][] => [[c - r, c - r], [c + r, c - r], [c + r, c + r], [c - r, c + r]]
     const m = polygonMask(100, 100, [sq(50, 20), sq(50, 5)], 0)!
