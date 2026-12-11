@@ -732,7 +732,10 @@ async function main(): Promise<void> {
     ipcMain.handle('event:rename', (_e, name: string) => boothShare.renameEvent(String(name)))
     ipcMain.handle('event:new', (_e, name: string) => boothShare.newEvent(String(name)))
     ipcMain.handle('event:hide', (_e, id: string, hidden: boolean) => boothShare.setHidden(String(id), hidden === true))
-    // DEC-039: Shutter / F / ISO / WB of the DSLR from the notebook; null = no DSLR (webcam or mock)
+  }
+  // DEC-039: Shutter / F / ISO / WB of the DSLR from the notebook; null = no DSLR (webcam or mock).
+  // DEC-055: also from the kiosk's settings window ("Camera Settings" of the old program)
+  if (config.mode === 'event' || config.mode === 'kiosk') {
     const dslr = builtin ?? digicam
     ipcMain.handle('event:camera', async (): Promise<CameraSettingsInfo | null> => {
       if (!dslr?.settings) return null
@@ -859,6 +862,8 @@ async function main(): Promise<void> {
         return `กล้องไม่รับค่านี้: ${why}`
       }
     })
+  }
+  if (config.mode === 'event') {
     ipcMain.handle('event:sign', async () => {
       const ev = boothShare.event
       if (!ev?.link) return 'ยังไม่ได้ตั้งเว็บรับรูป (share.baseUrl / studio.share.baseUrl)'
@@ -1019,6 +1024,7 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
       maxRetakes: c.capture.maxRetakes,
       reviewSec: c.timeoutsSec.review,
       qrExpirySec: c.payment.qrExpirySec,
+      motion: c.motion.enabled,
       relay: {
         driver: c.relay.driver,
         port: c.relay.serial.port,
@@ -1048,6 +1054,7 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
       capture: { countdownSec: n(s.countdownSec), maxRetakes: n(s.maxRetakes) },
       timeoutsSec: { review: n(s.reviewSec) },
       payment: { qrExpirySec: n(s.qrExpirySec) },
+      motion: { enabled: s.motion === true },
       camera: { powerCycle: { everyRounds: n(ch.everyRounds) } },
       relay: {
         driver: ch.driver,
@@ -1123,17 +1130,26 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
   })
 }
 
-app.on('window-all-closed', () => app.quit())
+app.on('window-all-closed', () => {
+  logger.log('info', 'app.windows_closed')
+  app.quit()
+})
+// ISS: a closing program once stayed open without windows — these show how far it got
+app.on('before-quit', () => logger.log('info', 'app.before_quit'))
 // a reset that was cut short would leave the camera or the lights without power; DEC-054: the photo lights go off
 let lightsOff: (() => Promise<void>) | null = null
 app.on('will-quit', (e) => {
   const off = lightsOff
+  logger.log('info', 'app.will_quit', { lightsOff: off !== null, switchesBusy: switches.busy })
   if (!off && !switches.busy) return
   lightsOff = null
   e.preventDefault()
   const done = (off ? off() : Promise.resolve()).catch(() => undefined).then(() => switches.close())
   // a switch that does not answer must not keep the program open
-  void Promise.race([done, new Promise((r) => setTimeout(r, 5000))]).finally(() => app.quit())
+  void Promise.race([done, new Promise((r) => setTimeout(r, 5000))]).finally(() => {
+    logger.log('info', 'app.lights_off_done')
+    app.quit()
+  })
 })
 process.on('uncaughtException', (e) => logger.log('error', 'uncaught', { error: String(e), stack: e.stack }))
 process.on('unhandledRejection', (e) => logger.log('error', 'unhandled_rejection', { error: String(e) }))

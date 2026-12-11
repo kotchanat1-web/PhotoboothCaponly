@@ -36,6 +36,8 @@ export interface KioskSettings {
   maxRetakes: number
   reviewSec: number
   qrExpirySec: number
+  /** DEC-035: video in the frame + moving picture (the old "Create video") */
+  motion: boolean
   relay: {
     driver: 'mock' | 'none' | 'serial' | 'http'
     port: string

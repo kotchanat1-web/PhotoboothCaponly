@@ -33,3 +33,10 @@ body:has(.se) { background: #f4f1ea; color: #222; user-select: text; -webkit-use
 .se .se-print { display: flex; flex-direction: column; gap: 4px; padding: 6px; align-items: center; }
 .se .se-print.on { outline: 3px solid #7a1418; }
 .se-print img { height: 150px; max-width: 100%; object-fit: contain; }
+.se .ev-camset { background: transparent; border: 0; padding: 4px 0 8px; color: #222; }
+.se .ev-camset label span { color: #6b6355; }
+.se .ev-camset select { background: #fff; color: #222; border-color: #b9b1a0; font-size: 14px; }
+.se .ev-note { color: #a35a00; }
+.se .ev-test-now { background: #ffd166; }
+.se .ev-testshot img { border-color: #c9c1b0; max-height: 300px; }
+.se-camera .se-hint { margin: 0 0 6px; }

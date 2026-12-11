@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { GRAPHIC_KEYS, GRAPHIC_NAMES, type GraphicsInfo, type KioskSettings, type PortInfo, type RecentPrint } from '../../../shared/kiosk'
 import type { PrinterInfo, SwitchAction, SwitchInfo } from '../../../shared/studio'
+import type { Snapshot } from '../../../shared/types'
+import { CameraBar } from '../event/CameraBar'
 import './settings.css'
 
 // DEC-055: the kiosk's settings window (right click → ตั้งค่า / พิมพ์รูปซ้ำ), tabs like the old booth program.
@@ -89,6 +91,24 @@ function Num({ label, value, onChange, min = 0, max = 9999, unit }: { label: str
   )
 }
 
+/** "Camera Settings" of the old program: the camera's own values, used at once (DEC-055) */
+function LiveCamera() {
+  const [s, setS] = useState<Snapshot | null>(null)
+  useEffect(() => {
+    const load = () => void window.booth.getSnapshot().then(setS)
+    load()
+    const t = setInterval(load, 1500)
+    return () => clearInterval(t)
+  }, [])
+  if (!s) return null
+  return (
+    <div className="se-camera">
+      <CameraBar s={s} />
+      <p className="se-hint">ค่ากล้องเปลี่ยนทันที ไม่ต้องกดบันทึก (โปรแกรมจำไว้ใช้ครั้งหน้า) ถ่ายทดสอบได้เมื่อไม่มีลูกค้าใช้ตู้</p>
+    </div>
+  )
+}
+
 function General({ s, change }: { s: KioskSettings; change: (s: KioskSettings) => void }) {
   const qtys = Object.keys(s.prices).sort((a, b) => Number(a) - Number(b))
   return (
@@ -101,9 +121,15 @@ function General({ s, change }: { s: KioskSettings; change: (s: KioskSettings) =
       </fieldset>
       <fieldset>
         <legend>กล้อง</legend>
+        <LiveCamera />
         <Num label="นับถอยหลัง" unit="วินาที" min={1} max={30} value={s.countdownSec} onChange={(n) => change({ ...s, countdownSec: n })} />
         <Num label="ดูรูป (Preview)" unit="วินาที" min={1} max={60} value={s.reviewSec} onChange={(n) => change({ ...s, reviewSec: n })} />
         <Num label="ถ่ายใหม่ได้ (Retake)" unit="ครั้งต่อรูป" min={0} max={10} value={s.maxRetakes} onChange={(n) => change({ ...s, maxRetakes: n })} />
+        <label className="se-field">
+          <span>สร้างวิดีโอ</span>
+          <input type="checkbox" checked={s.motion} onChange={(e) => change({ ...s, motion: e.target.checked })} />
+          <em>วิดีโอในกรอบ + ภาพเคลื่อนไหว ให้ลูกค้าโหลดจาก QR</em>
+        </label>
       </fieldset>
       <fieldset>
         <legend>ชำระเงิน</legend>
