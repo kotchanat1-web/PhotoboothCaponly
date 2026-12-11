@@ -1,6 +1,6 @@
 import { createCanvas } from '@napi-rs/canvas'
 import { describe, expect, it } from 'vitest'
-import { beautifyFace, polygonMask, scale, translate, type Mesh } from '../src/main/edit/beauty'
+import { beautifyFace, polygonMask, scale, shapeShare, translate, turnOf, type Mesh } from '../src/main/edit/beauty'
 import { LandmarkFinder } from '../src/main/edit/landmarks'
 import type { Pixels } from '../src/main/edit/pixels'
 
@@ -51,6 +51,33 @@ describe('face warps', () => {
     // at most one point's move: 7.5% of 100 px = 7.5 px = 3.75 in this red ramp (+ rounding)
     expect(most).toBeGreaterThan(2)
     expect(most).toBeLessThanOrEqual(5)
+  })
+
+  it('turned face: slim and eyes fade out (CHG-057)', () => {
+    const turned = (deg: number): Mesh => {
+      const m: Mesh = Array.from({ length: 478 }, () => [200, 200, 0])
+      const r = (deg * Math.PI) / 180
+      m[234] = [200 - 100 * Math.cos(r), 180, -100 * Math.sin(r)]
+      m[454] = [200 + 100 * Math.cos(r), 180, 100 * Math.sin(r)]
+      return m
+    }
+    expect(turnOf(turned(0))).toBeCloseTo(0)
+    expect(turnOf(turned(-45))).toBeCloseTo(45)
+    expect(shapeShare(turned(20))).toBe(1)
+    expect(shapeShare(turned(45))).toBeCloseTo(0.5)
+    expect(shapeShare(turned(70))).toBe(0)
+    // no depth (older points): treated as looking at the camera
+    expect(shapeShare(turned(70).map(([x, y]) => [x, y] as [number, number]))).toBe(1)
+    // in profile nothing is moved
+    const w = 400
+    const p: Pixels = { width: w, height: w, data: new Uint8ClampedArray(w * w * 4) }
+    for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) p.data[(y * w + x) * 4] = x * 0.5
+    const before = p.data.slice()
+    const m = turned(70)
+    m[10] = [200, 80, 0]
+    m[152] = [230, 320, 0]
+    beautifyFace(p, m, { slim: 100, eyes: 100, makeup: 0, tone: 0 })
+    expect(p.data).toEqual(before)
   })
 
   it('polygon mask: inside the first, outside the hole', () => {

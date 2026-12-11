@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createCanvas, type Canvas, type Image } from '@napi-rs/canvas'
 import type { Logger } from '../logger'
-import type { Mesh } from './beauty'
+import type { Point } from './beauty'
 import type { Face } from './retouch'
 
 // DEC-057: the 478 points of each face, by MediaPipe Face Landmarker (Apache 2.0) running in a hidden window
@@ -12,11 +12,12 @@ import type { Face } from './retouch'
 const CROP_PX = 512
 const TIMEOUT_MS = 20_000
 
-/** Runs one look in the hidden window: picture (JPEG) → the points of the biggest face in it, 0..1 of the picture. */
-export type MeshRunner = (jpeg: Buffer) => Promise<[number, number][] | null>
+/** Runs one look in the hidden window: picture (JPEG) → the points of the face at its centre, 0..1 of the
+ *  picture (z: depth, about the scale of x). */
+export type MeshRunner = (jpeg: Buffer) => Promise<Point[] | null>
 
-/** Points as parts (0..1) of the whole photo, like Face. */
-export type FaceMesh = [number, number][]
+/** Points as parts (0..1) of the whole photo, like Face (z: depth, in parts of the photo's width). */
+export type FaceMesh = Point[]
 
 export class LandmarkFinder {
   private known = new Map<string, Promise<FaceMesh[]>>()
@@ -48,7 +49,8 @@ export class LandmarkFinder {
         g.imageSmoothingQuality = 'high'
         g.drawImage(img, x, y, side, side, 0, 0, CROP_PX, CROP_PX)
         const pts = await this.run(Buffer.from(await c.encode('jpeg', 92)))
-        if (pts && pts.length >= 468) out.push(pts.map(([px, py]) => [(x + px * side) / img.width, (y + py * side) / img.height]))
+        if (pts && pts.length >= 468)
+          out.push(pts.map(([px, py, pz]) => [(x + px * side) / img.width, (y + py * side) / img.height, pz === undefined ? undefined : (pz * side) / img.width]))
       }
       return out
     })().catch((e: unknown) => {

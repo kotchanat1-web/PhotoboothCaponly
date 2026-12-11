@@ -167,7 +167,7 @@ export class PhotoEditor {
       const beauty = this.beauty
       const faces = await this.finder.of(key, () => loadImage(path))
       const meshes = await this.landmarks!.of(key, () => loadImage(path), faces)
-      const here: Mesh[] = meshes.map((m) => m.map(([x, y]) => [whole.x + x * whole.w, whole.y + y * whole.h]))
+      const here: Mesh[] = meshes.map((m) => m.map(([x, y, z]) => [whole.x + x * whole.w, whole.y + y * whole.h, z === undefined ? undefined : z * whole.w]))
       await beautify(canvas, here, beauty)
     }
     if (e.smooth > 0 || e.blemish) {

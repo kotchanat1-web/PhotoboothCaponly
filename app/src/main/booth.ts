@@ -149,12 +149,12 @@ const meshWindow = (): Promise<BrowserWindow> => {
   const w = meshWin
   return meshLoaded!.then(() => w)
 }
-const findMesh = async (jpeg: Buffer): Promise<[number, number][] | null> => {
+const findMesh = async (jpeg: Buffer): Promise<[number, number, number][] | null> => {
   const w = await meshWindow()
   const { url, done } = meshInputs.put(jpeg)
   try {
     return (await Promise.race([
-      w.webContents.executeJavaScript(`findMesh(${JSON.stringify(url)})`) as Promise<[number, number][] | null>,
+      w.webContents.executeJavaScript(`findMesh(${JSON.stringify(url)})`) as Promise<[number, number, number][] | null>,
       new Promise<never>((_r, fail) => setTimeout(() => fail(new Error('the face points took too long')), LANDMARK_TIMEOUT_MS))
     ]))
   } finally {

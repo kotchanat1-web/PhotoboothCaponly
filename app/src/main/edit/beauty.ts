@@ -6,8 +6,10 @@ import { boxBlur } from './retouch'
 // DEC-057: a narrower face, bigger eyes, lip colour, blush and livelier skin, from the 478 points MediaPipe finds
 // on a face. Every effect is kept small on purpose: at 100 it should still pass for the person's own face.
 
+/** One point: x, y and (when known) depth z, all in the same units. */
+export type Point = [number, number, number?]
 /** Points of one face (MediaPipe Face Mesh order), in pixels of the canvas they are used on. */
-export type Mesh = [number, number][]
+export type Mesh = Point[]
 
 const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
 const LIPS_OUT = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185]
@@ -30,6 +32,11 @@ const CHIN = 152
 const SLIM_MAX = 0.075
 /** at 100: how much the middle of an eye is enlarged */
 const EYES_MAX = 0.13
+/** CHG-057: face turned up to this (degrees) → full slim / eyes; fading to none at TURN_NONE. Moving a turned face
+ *  toward its middle line reshapes the side we see (a man in profile lost his jaw line). Measured: faces looking
+ *  at the camera 0–26°, a three-quarter face 44°, a profile 51°. */
+const TURN_FULL = 30
+const TURN_NONE = 60
 /** at 100: how much of the lips' colour becomes the lip colour */
 const LIPS_MAX = 0.24
 /** at 100: how strong the blush is in the middle of the cheek */
@@ -47,7 +54,7 @@ export async function beautify(canvas: Canvas, meshes: Mesh[], b: Beauty): Promi
     const box = around(m, canvas.width, canvas.height)
     if (!box) continue
     const img = g.getImageData(box.x, box.y, box.w, box.h)
-    const local: Mesh = m.map(([x, y]) => [x - box.x, y - box.y])
+    const local: Mesh = m.map(([x, y, z]) => [x - box.x, y - box.y, z])
     beautifyFace(img, local, b)
     g.putImageData(img, box.x, box.y)
     await pauseForOthers()
@@ -58,8 +65,9 @@ export async function beautify(canvas: Canvas, meshes: Mesh[], b: Beauty): Promi
 export function beautifyFace(img: Pixels, m: Mesh, b: Beauty): void {
   if (m.length < 468) return
   const width = faceWidth(m)
-  if (b.slim > 0) slim(img, m, width, b.slim / 100)
-  if (b.eyes > 0) for (const e of EYES) enlargeEye(img, m, e, b.eyes / 100)
+  const shape = shapeShare(m)
+  if (b.slim > 0 && shape > 0) slim(img, m, width, (b.slim / 100) * shape)
+  if (b.eyes > 0 && shape > 0) for (const e of EYES) enlargeEye(img, m, e, (b.eyes / 100) * shape)
   if (b.tone > 0) tone(img, m, width, b.tone / 100)
   if (b.makeup > 0) {
     lips(img, m, width, b.makeup / 100)
@@ -68,6 +76,20 @@ export function beautifyFace(img: Pixels, m: Mesh, b: Beauty): void {
 }
 
 // ---------------------------------------------------------------------------------------------- shape
+
+/** how far the face is turned left / right, in degrees (0 = looking at the camera); 0 when there is no depth */
+export function turnOf(m: Mesh): number {
+  const [lx, , lz] = m[234]!
+  const [rx, , rz] = m[454]!
+  if (lz === undefined || rz === undefined) return 0
+  return Math.abs((Math.atan2(rz - lz, rx - lx) * 180) / Math.PI)
+}
+
+/** how much of slim / eyes this face gets: 1 looking at the camera, fading to 0 in profile */
+export function shapeShare(m: Mesh): number {
+  const t = turnOf(m)
+  return Math.min(1, Math.max(0, (TURN_NONE - t) / (TURN_NONE - TURN_FULL)))
+}
 
 function faceWidth(m: Mesh): number {
   return Math.hypot(m[454]![0] - m[234]![0], m[454]![1] - m[234]![1])
@@ -225,7 +247,7 @@ function lips(img: Pixels, m: Mesh, width: number, s: number): void {
   }
 }
 
-function blush(img: Pixels, [cx, cy]: [number, number], width: number, s: number): void {
+function blush(img: Pixels, [cx, cy]: Point, width: number, s: number): void {
   const rx = width * 0.17
   const ry = width * 0.12
   const x0 = Math.max(0, Math.floor(cx - rx))
@@ -267,7 +289,7 @@ function tone(img: Pixels, m: Mesh, width: number, s: number): void {
 export function polygonMask(
   width: number,
   height: number,
-  polys: [number, number][][],
+  polys: Point[][],
   soft: number
 ): { x0: number; y0: number; w: number; h: number; alpha: Float32Array } | null {
   const xs = polys.flat().map((p) => p[0])
