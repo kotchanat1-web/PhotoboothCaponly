@@ -1,0 +1,22 @@
+{
+  "name": "Extra Edition (B/W)",
+  "mono": true,
+  "paper": "#ffffff",
+  "font": "Arial, \"Leelawadee UI\", Tahoma, sans-serif",
+  "color": "#111111",
+  "items": [
+    { "type": "rect", "x": 14, "y": 12, "w": 269, "h": 42, "fill": "#111111" },
+    { "type": "text", "x": 20, "y": 14, "w": 257, "h": 38, "size": 33, "color": "#ffffff", "align": "center", "valign": "middle", "fit": true, "letterSpacing": 1, "font": "Impact, \"Arial Black\", \"Leelawadee UI\", sans-serif", "text": "THE EXTRA EDITION" },
+    { "type": "text", "x": 14, "y": 57, "w": 90, "h": 6, "size": 3.6, "weight": "bold", "text": "EDITION No. 001" },
+    { "type": "text", "x": 74, "y": 57, "w": 149, "h": 6, "size": 3.6, "weight": "bold", "align": "center", "text": "{date}" },
+    { "type": "text", "x": 193, "y": 57, "w": 90, "h": 6, "size": 3.6, "weight": "bold", "align": "right", "text": "PRICE: ONE BIG SMILE" },
+    { "type": "rect", "x": 14, "y": 64.5, "w": 269, "h": 0.8 },
+    { "type": "text", "x": 14, "y": 68, "w": 269, "h": 40, "size": 34, "align": "center", "valign": "middle", "fit": true, "font": "Impact, \"Arial Black\", \"Leelawadee UI\", sans-serif", "text": "WE MADE THE NEWS!" },
+    { "type": "photo", "x": 14, "y": 111, "w": 269, "h": 160 },
+    { "type": "photo", "x": 14, "y": 277, "w": 131, "h": 87 },
+    { "type": "photo", "x": 152, "y": 277, "w": 131, "h": 87 },
+    { "type": "text", "x": 14, "y": 367, "w": 269, "h": 22, "size": 3.6, "columns": 2, "gap": 8, "align": "justify", "lineHeight": 1.35, "font": "Georgia, \"Leelawadee UI\", serif", "text": "Breaking: three frames, one unforgettable moment. Our photographer was on the scene and caught every angle, from the first pose to the final laugh. Reports confirm the people pictured here were the talk of the event, and this edition was printed on the spot to prove it.\nThis is a one-of-a-kind print. Frame it, gift it, or keep it in a drawer for the day someone asks, \"Were you there?\"" },
+    { "type": "rect", "x": 14, "y": 392, "w": 269, "h": 0.8 },
+    { "type": "text", "x": 14, "y": 395, "w": 269, "h": 11, "size": 5, "weight": "bold", "align": "center", "valign": "middle", "letterSpacing": 0.8, "text": "READ ALL ABOUT YOU" }
+  ]
+}

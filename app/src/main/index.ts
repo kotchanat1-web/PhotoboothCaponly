@@ -8,7 +8,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'booth', privileges: { standard:
 
 /** DEC-046: a small window asks which mode to open; null = closed without choosing */
 function askMode(last: BoothMode): Promise<{ mode: BoothMode | null; win: BrowserWindow }> {
-  const win = new BrowserWindow({ width: 760, height: 420, resizable: false, autoHideMenuBar: true, title: 'Photobooth', webPreferences: { sandbox: true, contextIsolation: true } })
+  const win = new BrowserWindow({ width: 900, height: 420, resizable: false, autoHideMenuBar: true, title: 'Photobooth', webPreferences: { sandbox: true, contextIsolation: true } })
   return new Promise((resolve) => {
     let done = false
     win.webContents.on('will-navigate', (e, url) => {

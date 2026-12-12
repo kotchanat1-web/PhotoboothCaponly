@@ -58,7 +58,7 @@ describe.skipIf(!usable)('with the Windows queue', { timeout: 60_000 }, () => {
     expect(info).toMatchObject({ name: PDF, error: null, forms: { '4x6': { ok: true }, '2x6': { ok: false } } })
     expect(info.printers).toContain(PDF)
     p.choose('Other')
-    expect((await p.info()).forms).toEqual({ '4x6': null, '2x6': null })
+    expect((await p.info()).forms).toEqual({ '4x6': null, '2x6': null, a3: null })
     expect((await p.info()).error).toContain('Other')
     expect(await p.status()).toMatchObject({ ready: false, error: 'ไม่พบปริ้นเตอร์นี้ใน Windows' })
   })
@@ -73,6 +73,19 @@ describe.skipIf(!usable)('with the Windows queue', { timeout: 60_000 }, () => {
     expect(pages).toHaveLength(3)
     await p.test('2x6')
     expect(pdfs()).toHaveLength(2)
+  })
+
+  it('DEC-058: prints an A3 newspaper page whole on one sheet, filling it when the paper has no margins', async () => {
+    const logger = new MemoryLogger()
+    const p = new WindowsPrinter({ ...opts, logger, newspaperFit: 'auto' })
+    p.choose(PDF)
+    await p.test('a3')
+    expect(pdfs()).toHaveLength(1)
+    const pages = readFileSync(join(dir, pdfs()[0]!), 'latin1').match(/\/Type\s*\/Page\b/g)
+    expect(pages).toHaveLength(1)
+    const done = logger.entries.find((e) => e.event === 'printer.done')
+    expect(done?.data).toMatchObject({ size: 'a3' })
+    expect(typeof done?.data?.['filled']).toBe('boolean')
   })
 
   it('says what a waiting job needs, and takes it out of the queue when staff give up', async () => {

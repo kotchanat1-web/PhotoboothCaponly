@@ -22,7 +22,7 @@ export type GraphicsInfo = Record<GraphicKey, string | null>
 export interface RecentPrint {
   sessionId: string
   file: string
-  size: '2x6' | '4x6'
+  size: '2x6' | '4x6' | 'a3'
   at: string
 }
 

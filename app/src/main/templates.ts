@@ -31,7 +31,54 @@ export interface ImageElement {
   z: number
 }
 
-export type TemplateElement = PhotoElement | ImageElement
+/** DEC-058: words on a newspaper page, laid out by the program (sizes in pixels of the page) */
+export interface TextElement {
+  kind: 'text'
+  text: string
+  x: number
+  y: number
+  w: number
+  h: number
+  rotation: number
+  opacity: number
+  z: number
+  /** CSS font families, e.g. "Georgia, Leelawadee UI" */
+  font: string
+  /** font size in pixels */
+  size: number
+  weight: 'normal' | 'bold' | '900'
+  italic: boolean
+  color: string
+  align: 'left' | 'center' | 'right' | 'justify'
+  valign: 'top' | 'middle' | 'bottom'
+  /** line height as a multiple of the font size */
+  lineHeight: number
+  columns: number
+  /** space between columns in pixels */
+  gap: number
+  /** one line made smaller until it fits the width (a headline staff may make longer) */
+  fit: boolean
+  upper: boolean
+  /** extra space between letters in pixels */
+  letterSpacing: number
+}
+
+/** DEC-058: a filled box or a line on a newspaper page */
+export interface RectElement {
+  kind: 'rect'
+  x: number
+  y: number
+  w: number
+  h: number
+  rotation: number
+  opacity: number
+  z: number
+  fill: string | null
+  stroke: string | null
+  lineWidth: number
+}
+
+export type TemplateElement = PhotoElement | ImageElement | TextElement | RectElement
 
 export interface TemplateDef {
   id: string
@@ -40,7 +87,10 @@ export interface TemplateDef {
   dir: string
   width: number
   height: number
-  size: '4x6' | '2x6'
+  /** a3 = a newspaper page (DEC-058) */
+  size: '4x6' | '2x6' | 'a3'
+  /** DEC-058: the whole page is printed in black and white */
+  mono?: boolean
   /** CSS colour */
   background: string
   print2PerPage: boolean

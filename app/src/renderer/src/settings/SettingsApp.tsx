@@ -365,12 +365,13 @@ function Printer() {
         </select>
       </label>
       {p.name &&
-        (['4x6', '2x6'] as const).map((size) => {
+        (['4x6', '2x6', 'a3'] as const).map((size) => {
           const f = p.forms[size]
+          const want = size === 'a3' ? 'A3' : '4×6'
           return (
             <div key={size} className="se-paper">
-              <strong>{size === '4x6' ? 'รูป 4×6' : 'รูป 2×6 (ตัดครึ่งแผ่น)'}</strong>
-              <span className={f?.ok ? '' : 'se-warn'}>{!f ? 'ยังไม่ได้ตั้งกระดาษ' : f.ok ? `กระดาษ ${f.paper}` : `กระดาษ ${f.paper} ไม่ใช่ 4×6`}</span>
+              <strong>{size === '4x6' ? 'รูป 4×6' : size === '2x6' ? 'รูป 2×6 (ตัดครึ่งแผ่น)' : 'หนังสือพิมพ์ A3 (ไม่มีขอบ)'}</strong>
+              <span className={f?.ok ? '' : 'se-warn'}>{!f ? 'ยังไม่ได้ตั้งกระดาษ' : f.ok ? `กระดาษ ${f.paper}` : `กระดาษ ${f.paper} ไม่ใช่ ${want}`}</span>
               <button disabled={busy !== null} onClick={() => void act(`setup${size}`, api().setupPrinter(size))}>
                 {busy === `setup${size}` ? 'เปิดหน้าตั้งค่าอยู่' : 'ตั้งค่า'}
               </button>

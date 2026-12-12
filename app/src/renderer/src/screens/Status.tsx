@@ -8,7 +8,7 @@ export function Idle({ s }: { s: Snapshot }) {
     <div className="screen attract" onClick={() => send({ type: 'TOUCH' })}>
       <h1 className="huge">📸 Photobooth</h1>
       <h2>{t.touchToStart}</h2>
-      <div className="mode-tag">{s.mode === 'kiosk' ? 'KIOSK' : 'EVENT'}</div>
+      <div className="mode-tag">{s.mode === 'kiosk' ? 'KIOSK' : s.mode === 'newspaper' ? 'NEWSPAPER' : 'EVENT'}</div>
     </div>
   )
 }

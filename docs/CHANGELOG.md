@@ -2,6 +2,15 @@
 
 > รายการใหม่อยู่บนสุด (RULES หัวข้อ 11)
 
+### CHG-061 | 2026-12-12 | โหมดหนังสือพิมพ์ A3 (Epson L15150) — 0.24.0
+- คำขอ: โหมดใหม่ พิมพ์หนังสือพิมพ์ A3: หลังจ่ายเงินเปิดไลฟ์วิว เลือกกรอบขณะดูไลฟ์วิว ถ่ายแล้วส่งพิมพ์ทันที หน้ากระดาษบนจอค่อย ๆ เลื่อนลงออกจากจอ (ตัวอย่างจาก User 5 แบบ)
+- อ้างอิง: DEC-058
+- ไฟล์ที่สร้างใหม่: `main/newspaper.ts` (อ่านแบบ JSON → กรอบ A3, วันที่, ภาพตัวอย่างมีช่องโปร่ง), `main/textLayout.ts` (ตัดบรรทัดไทย/อังกฤษ คอลัมน์ ย่อพาดหัว), `renderer/src/screens/Newspaper.tsx`, `app/newspapers/{daily-moment,extra-edition,khao-sod}.json`, `tests/newspaper.test.ts`, docs/NEWSPAPER-SETUP.md
+- ไฟล์ที่แก้: `shared/types.ts` (โหมด `newspaper`, `TemplateInfo.slots/mono`, `slideSec`), `shared/studio.ts` + `shared/kiosk.ts` (ขนาด `a3`), `main/templates.ts` (ชิ้น text/rect, ขนาด a3, mono), `main/compose.ts` (วาด text/rect, ทั้งหน้าขาวดำ), `main/machine.ts` (จ่ายแบบตู้ ราคาหนังสือพิมพ์ เลือกแล้วนับถอยหลังทันที พิมพ์ a3 หน้าพิมพ์อยู่ ≥ slideSec), `main/booth.ts` (โหลดแบบหนังสือพิมพ์, ภาพตัวอย่าง, วันที่ตอนประกอบ, เมนูคลิกขวา/ตั้งค่า/รายงาน server ใช้กับโหมดนี้, ราคาในแท็บทั่วไป, พิมพ์ซ้ำ a3), `main/kiosk.ts`, `main/config.ts` + `config/default.json` (`newspaper`), `main/modeChoice.ts` + `main/index.ts` (ปุ่มที่สี่), `main/drivers/printer/windows.ts` + `print/PhotoboothPrint.cs` (ขนาด a3, fit, ตั้งกระดาษ A3, หน้าทดสอบ A3), `renderer` (App, Status, strings, styles, SettingsApp แถว A3), `package.json` (extraResources newspapers, 0.24.0), tests (machine, modeChoice, windowsPrinter, helpers)
+- ทดสอบ: 378 tests — 377 ผ่าน; `motion.test` 1 ข้อเกินเวลา 5 วินาทีเมื่อรันพร้อมทั้งหมด (เกิดเหมือนกันเมื่อตัดเทสต์ใหม่ออก ขณะเครื่องมีโปรแกรมตู้อีกตัวเปิดอยู่) รันเดี่ยวผ่าน 4/4; typecheck ผ่าน; ประกอบหน้า A3 จริงทั้ง 3 แบบ ดูภาพแล้ว ภาษาไทยถูกต้อง ✅; พิมพ์ A3 ผ่าน Microsoft Print to PDF ✅; รันโปรแกรมโหมดหนังสือพิมพ์ (สำเนาแยก กล้อง/ปริ้นเตอร์/จ่ายเงินจำลอง): เลือกจำนวน 130 → จ่าย → เลือกแบบเห็นไลฟ์วิวในช่อง (3 ช่อง, ขาวดำ) → ถ่าย/ดูรูป → ประกอบ → หน้ากระดาษเลื่อนลง → หน้ารับรูป ✅
+- ⏳ ยังไม่ได้ทดสอบ: Epson L15150 จริง (ตั้ง A3 ไม่มีขอบ, ขอบที่ถูกตัด, เวลาพิมพ์), กล้อง D7100 จริงในหน้าเลือกแบบ, ภาพหน้าจอร้าน (graphics) กับโหมดนี้, ตัวติดตั้ง 0.24.0 (ยังไม่ได้ build)
+- อนุมัติโดย: User
+
 ### CHG-060 | 2026-12-12 | Event: เลือกจอแขกได้ + แขกแตะสั่งเองที่จอสัมผัส
 - คำขอ: "mode ถ่าย event ต่ออีกจอไว้ให้แล้ว" → "ไม่ใช่เป็น จอ 3" → "แต่ทำไมสัมผัสไม่ได้"; User เลือก: จอแขก = จอเล็ก 1024x600, "ให้แขกแตะได้"
 - อ้างอิง: DEC-036

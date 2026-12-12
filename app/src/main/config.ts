@@ -131,6 +131,15 @@ export interface BoothConfig {
   share: { baseUrl: string; key: string }
   /** DEC-035: moving picture of each kiosk session (print frame video + short loop) made with ffmpeg */
   motion: { enabled: boolean; /** "" = bundled resources/ffmpeg/ffmpeg.exe, then ffmpeg on PATH */ ffmpegExe: string }
+  /**
+   * DEC-058: mode "newspaper" — one A3 newspaper page per sheet (Epson L15150). prices = per number of sheets;
+   * dir = the booth's own pages (<id>.json), "" = "newspapers" in the data folder; they are added to the samples
+   * and replace a sample with the same id. layouts = ids offered in this order, empty = all.
+   * fit: auto = fill the paper when the driver prints borderless, else the whole page inside the printable area;
+   * fill = always fill the paper (edges may be cut); fit = always the whole page (white edges).
+   * slideSec = how long the page takes to slide off the screen; the print screen stays at least that long
+   */
+  newspaper: { prices: Record<string, number>; dir: string; layouts: string[]; fit: 'auto' | 'fill' | 'fit'; slideSec: number }
   paths: { sessionsDir: string; logsDir: string; templatesDir: string }
   logRetentionDays: number
 }
@@ -154,7 +163,7 @@ export function deepMerge<T>(base: T, override: unknown): T {
 /** Returns a list of problems; empty list = valid. */
 export function validateConfig(c: BoothConfig): string[] {
   const errors: string[] = []
-  if (!['kiosk', 'event', 'studio'].includes(c.mode)) errors.push(`mode must be "kiosk", "event" or "studio" (got "${String(c.mode)}")`)
+  if (!['kiosk', 'event', 'studio', 'newspaper'].includes(c.mode)) errors.push(`mode must be "kiosk", "event", "studio" or "newspaper" (got "${String(c.mode)}")`)
   if (c.mode === 'studio') {
     const s = c.studio
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(s.eventId)) errors.push('studio.eventId may only contain A-Z a-z 0-9 _ -')
@@ -178,13 +187,25 @@ export function validateConfig(c: BoothConfig): string[] {
     if (!Number.isInteger(q) || q < 1 || q > 10) errors.push(`coupons["${code}"].qty must be an integer 1-10`)
   }
 
-  const qtys = Object.keys(c.prices)
-  if (qtys.length === 0) errors.push('prices must have at least one entry')
-  for (const q of qtys) {
-    const n = Number(q)
-    const price = c.prices[q]
-    if (!Number.isInteger(n) || n < 1) errors.push(`prices key "${q}" must be a positive integer quantity`)
-    if (typeof price !== 'number' || !Number.isFinite(price) || price < 0) errors.push(`prices["${q}"] must be a number >= 0`)
+  const priceTable = (table: Record<string, number>, name: string) => {
+    const qtys = Object.keys(table ?? {})
+    if (qtys.length === 0) errors.push(`${name} must have at least one entry`)
+    for (const q of qtys) {
+      const n = Number(q)
+      const price = table[q]
+      if (!Number.isInteger(n) || n < 1) errors.push(`${name} key "${q}" must be a positive integer quantity`)
+      if (typeof price !== 'number' || !Number.isFinite(price) || price < 0) errors.push(`${name}["${q}"] must be a number >= 0`)
+    }
+  }
+  priceTable(c.prices, 'prices')
+  const np = c.newspaper
+  if (!np || typeof np !== 'object') errors.push('newspaper settings are missing')
+  else {
+    priceTable(np.prices, 'newspaper.prices')
+    if (typeof np.dir !== 'string') errors.push('newspaper.dir must be a folder ("" = newspapers in the data folder)')
+    if (!Array.isArray(np.layouts) || np.layouts.some((l) => typeof l !== 'string')) errors.push('newspaper.layouts must be a list of page ids')
+    if (!['auto', 'fill', 'fit'].includes(np.fit)) errors.push('newspaper.fit must be "auto", "fill" or "fit"')
+    if (!(typeof np.slideSec === 'number' && np.slideSec >= 0 && np.slideSec < c.timeoutsSec.print - 10)) errors.push('newspaper.slideSec must be 0 or more and at least 10 less than timeoutsSec.print')
   }
 
   for (const [k, v] of Object.entries(c.timeoutsSec)) {

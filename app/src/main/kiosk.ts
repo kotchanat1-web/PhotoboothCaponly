@@ -102,7 +102,7 @@ export function recentPrints(sessionsDir: string, limit = 40): RecentPrint[] {
       continue
     }
     for (const f of files) {
-      const m = /-print(2x6|4x6)\.jpg$/.exec(f)
+      const m = /-print(2x6|4x6|a3)\.jpg$/.exec(f)
       if (!m) continue
       out.push({ sessionId: id, file: f, size: m[1] as RecentPrint['size'], at: statSync(join(sessionsDir, id, f)).mtime.toISOString() })
     }

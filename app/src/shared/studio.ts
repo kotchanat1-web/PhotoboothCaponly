@@ -157,13 +157,14 @@ export interface CameraInfo {
   error: string | null
 }
 
-export type PrintSize = '4x6' | '2x6'
+/** a3 = the newspaper page (DEC-058) */
+export type PrintSize = '4x6' | '2x6' | 'a3'
 export interface PaperForm {
   paper: string
   /** inches */
   width: number
   height: number
-  /** it is 4x6 photo paper */
+  /** it is the paper for this size: 4x6 photo paper, or A3 for a3 */
   ok: boolean
 }
 /** The printer chosen on this PC (DEC-028). */

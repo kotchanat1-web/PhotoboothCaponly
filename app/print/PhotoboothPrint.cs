@@ -111,6 +111,8 @@ static class Program
         int copies = Number(req, "copies", 1);
         int left = copies;
         bool two = Text(req, "size") == "2x6";
+        bool page = Text(req, "size") == "a3"; // DEC-058: a newspaper page on an inkjet
+        string fit = Text(req, "fit") ?? "auto";
         int timeoutMs = Number(req, "timeoutMs", 0);
         var r = new Dictionary<string, object>();
         var watcher = new Thread(() => Watch(printer, title, timeoutMs)) { IsBackground = true };
@@ -127,7 +129,8 @@ static class Program
             doc.PrintPage += (s, e) =>
             {
                 if (cancelled || failure != null) { failure = failure ?? "cancelled"; e.Cancel = true; return; }
-                Draw(e, image, two);
+                if (page) r["filled"] = DrawPage(e, image, fit);
+                else Draw(e, image, two);
                 r["paperWidth"] = e.PageBounds.Width / 100.0;
                 r["paperHeight"] = e.PageBounds.Height / 100.0;
                 e.HasMorePages = --left > 0;
@@ -212,6 +215,39 @@ static class Program
             g.DrawImage(image, Fit(image, 0, 200));
             g.DrawImage(image, Fit(image, 200, 200));
         }
+    }
+
+    /// <summary>
+    /// DEC-058: a whole newspaper page on A3 (any paper works: the page keeps its shape).
+    /// fill = cover the whole paper (for a borderless setting); fit = all of the page inside what the printer can reach;
+    /// auto = fill when the driver can print to the edges, else fit. Returns whether it filled.
+    /// </summary>
+    static bool DrawPage(PrintPageEventArgs e, Bitmap image, string fit)
+    {
+        var g = e.Graphics;
+        g.PageUnit = GraphicsUnit.Display;
+        g.TranslateTransform(-e.PageSettings.HardMarginX, -e.PageSettings.HardMarginY);
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.Half;
+        g.CompositingQuality = CompositingQuality.HighQuality;
+
+        float w = e.PageBounds.Width, h = e.PageBounds.Height;
+        // the printable area is given for the paper standing upright, whatever the orientation setting
+        RectangleF area = e.PageSettings.PrintableArea;
+        if (w > h)
+        {
+            g.TranslateTransform(w, 0);
+            g.RotateTransform(90);
+            float t = w; w = h; h = t;
+        }
+        if (area.Width > w || area.Height > h || area.Width <= 0 || area.Height <= 0) area = new RectangleF(0, 0, w, h);
+        bool edges = area.Width >= w * 0.98f && area.Height >= h * 0.98f;
+        bool fill = fit == "fill" || (fit != "fit" && edges);
+        RectangleF box = fill ? new RectangleF(0, 0, w, h) : area;
+        float s = fill ? Math.Max(box.Width / image.Width, box.Height / image.Height) : Math.Min(box.Width / image.Width, box.Height / image.Height);
+        float iw = image.Width * s, ih = image.Height * s;
+        g.DrawImage(image, new RectangleF(box.X + (box.Width - iw) / 2, box.Y + (box.Height - ih) / 2, iw, ih));
+        return fill;
     }
 
     /// <summary>The frame sizes are exactly 2:3 and 1:3, so this is the whole slot; guards against stretched faces otherwise.</summary>

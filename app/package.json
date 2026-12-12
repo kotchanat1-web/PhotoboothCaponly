@@ -1,6 +1,6 @@
 {
   "name": "photobooth",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "private": true,
   "description": "Photobooth kiosk/event app (PRD v1.2)",
   "main": "out/main/index.js",
@@ -50,6 +50,10 @@
       {
         "from": "../Templates",
         "to": "Templates"
+      },
+      {
+        "from": "newspapers",
+        "to": "newspapers"
       },
       {
         "from": "installer/THIRD-PARTY.txt",

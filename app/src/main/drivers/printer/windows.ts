@@ -25,11 +25,13 @@ export interface WindowsPrinterOptions {
   logger: Logger
   /** used until a printer is chosen; absent = then the printer counts as not ready */
   fallback?: PrinterDriver
+  /** DEC-058: how an A3 newspaper page meets the paper (config newspaper.fit) */
+  newspaperFit?: 'auto' | 'fill' | 'fit'
   /** for tests with Microsoft Print to PDF, which would ask for a file name: the folder to print into */
   toFileDir?: string
 }
 
-const SIZES: PrintSize[] = ['4x6', '2x6']
+const SIZES: PrintSize[] = ['4x6', '2x6', 'a3']
 const PROBLEM: Record<string, string> = {
   paper_out: 'กระดาษหมด',
   paper_jam: 'กระดาษติด',
@@ -48,6 +50,13 @@ const PROBLEM: Record<string, string> = {
   too_slow: 'พิมพ์ไม่เสร็จในเวลาที่กำหนด'
 }
 const say = (code: string) => PROBLEM[code] ?? code
+
+/** A3 (11.69 × 16.54 in) either way round, a little larger when borderless (DEC-058) */
+const isA3 = (f: { width: number; height: number }) => {
+  const [a, b] = [Math.min(f.width, f.height), Math.max(f.width, f.height)]
+  return a >= 11.4 && a <= 12.1 && b >= 16.2 && b <= 17
+}
+const isPaperFor = (size: PrintSize, f: { width: number; height: number }) => (size === 'a3' ? isA3(f) : isPhotoPaper(f))
 
 /** 4x6 photo paper, either way round, with the few hundredths of an inch the driver adds for borderless prints */
 const isPhotoPaper = (f: { width: number; height: number }) => {
@@ -86,12 +95,14 @@ export class WindowsPrinter implements PrinterDriver {
     }
     const title = `Photobooth ${randomUUID().slice(0, 8)}`
     const started = Date.now()
-    const r = await this.ask<{ paperWidth: number; paperHeight: number }>(
+    const r = await this.ask<{ paperWidth: number; paperHeight: number; filled?: boolean }>(
       {
         cmd: 'print',
         printer: name,
-        // without a setting of its own, a strip is printed like a 4x6: right, only not cut
-        devmode: (this.saved.forms[o.size] ?? this.saved.forms['4x6'])?.devmode,
+        // without a setting of its own, a strip is printed like a 4x6: right, only not cut; an A3 page never takes
+        // the photo paper's setting (it would come out on 4x6)
+        devmode: (o.size === 'a3' ? this.saved.forms.a3 : (this.saved.forms[o.size] ?? this.saved.forms['4x6']))?.devmode,
+        ...(o.size === 'a3' ? { fit: this.o.newspaperFit ?? 'auto' } : {}),
         file: filePath,
         size: o.size,
         copies,
@@ -102,7 +113,7 @@ export class WindowsPrinter implements PrinterDriver {
       0,
       { signal: o.signal, onProblem: (p) => o.onProblem?.(p && say(p)) }
     )
-    this.o.logger.log('info', 'printer.done', { name, size: o.size, copies, paper: `${r.paperWidth}x${r.paperHeight}`, ms: Date.now() - started })
+    this.o.logger.log('info', 'printer.done', { name, size: o.size, copies, paper: `${r.paperWidth}x${r.paperHeight}`, ...(r.filled !== undefined ? { filled: r.filled } : {}), ms: Date.now() - started })
   }
 
   // ------------------------------------------------------------------------------------------ setup page
@@ -119,9 +130,9 @@ export class WindowsPrinter implements PrinterDriver {
     if (name && !error && !printers.includes(name)) error = `${say('printer_missing')}: ${name}`
     const form = (s: PrintSize): PaperForm | null => {
       const f = this.saved.forms[s]
-      return f ? { paper: f.paper, width: f.width, height: f.height, ok: isPhotoPaper(f) } : null
+      return f ? { paper: f.paper, width: f.width, height: f.height, ok: isPaperFor(s, f) } : null
     }
-    return { name, printers, error, forms: { '4x6': form('4x6'), '2x6': form('2x6') } }
+    return { name, printers, error, forms: { '4x6': form('4x6'), '2x6': form('2x6'), a3: form('a3') } }
   }
 
   choose(name: string | null): void {
@@ -135,10 +146,10 @@ export class WindowsPrinter implements PrinterDriver {
   async setup(size: PrintSize, owner: string): Promise<void> {
     const name = this.saved.name
     if (!name) throw new Error('เลือกปริ้นเตอร์ก่อน')
-    const before = (this.saved.forms[size] ?? this.saved.forms['4x6'])?.devmode
+    const before = (size === 'a3' ? this.saved.forms.a3 : (this.saved.forms[size] ?? this.saved.forms['4x6']))?.devmode
     const r = await this.ask<{ changed: boolean; devmode: string; paper: string; width: number; height: number }>({ cmd: 'setup', printer: name, devmode: before, owner }, 0)
     if (!r.changed || name !== this.saved.name) return
-    this.save({ name, forms: { ...this.saved.forms, [size]: { devmode: r.devmode, paper: r.paper, width: r.width, height: r.height, ok: isPhotoPaper(r) } } })
+    this.save({ name, forms: { ...this.saved.forms, [size]: { devmode: r.devmode, paper: r.paper, width: r.width, height: r.height, ok: isPaperFor(size, r) } } })
     this.o.logger.log('info', 'printer.setup', { name, size, paper: r.paper, width: r.width, height: r.height })
   }
 
@@ -198,6 +209,7 @@ export class WindowsPrinter implements PrinterDriver {
 
 /** Shows at one glance what the paper cuts off, whether the strips are cut in the middle and whether colours are sane. */
 export function testCard(size: PrintSize): Buffer {
+  if (size === 'a3') return testPage()
   const w = size === '2x6' ? 1200 : 2400
   const c = createCanvas(w, 3600)
   const g = c.getContext('2d')
@@ -235,3 +247,43 @@ export function testCard(size: PrintSize): Buffer {
 }
 
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** DEC-058: an A3 test page at 150 dpi — rings every 2 mm from the edge show what the printer cuts off; a 10 cm box */
+function testPage(): Buffer {
+  const mm = 150 / 25.4
+  const w = Math.round(297 * mm)
+  const h = Math.round(420 * mm)
+  const c = createCanvas(w, h)
+  const g = c.getContext('2d')
+  g.fillStyle = '#fff'
+  g.fillRect(0, 0, w, h)
+  const ring = ['#d00', '#e80', '#0a0', '#06c', '#70b']
+  g.lineWidth = 4
+  ring.forEach((color, i) => {
+    g.strokeStyle = color
+    const d = (i * 2 + 0.5) * mm
+    g.strokeRect(d, d, w - 2 * d, h - 2 * d)
+  })
+  const bars = ['#f00', '#0f0', '#00f', '#0ff', '#f0f', '#ff0', '#e8b89a', '#8d5a3c']
+  const bw = (w - 40 * mm) / bars.length
+  bars.forEach((color, i) => {
+    g.fillStyle = color
+    g.fillRect(20 * mm + i * bw, 260 * mm, bw, 50 * mm)
+  })
+  for (let i = 0; i < 16; i++) {
+    const v = Math.round((i * 255) / 15)
+    g.fillStyle = `rgb(${v},${v},${v})`
+    g.fillRect(20 * mm + (i * (w - 40 * mm)) / 16, 315 * mm, (w - 40 * mm) / 16 + 1, 30 * mm)
+  }
+  g.fillStyle = '#000'
+  g.textAlign = 'center'
+  g.font = `bold ${Math.round(30 * mm)}px sans-serif`
+  g.fillText('TEST A3', w / 2, 80 * mm)
+  g.font = `${Math.round(9 * mm)}px sans-serif`
+  g.fillText('Photobooth · newspaper page', w / 2, 100 * mm)
+  g.strokeStyle = '#000'
+  g.lineWidth = 3
+  g.strokeRect(w / 2 - 50 * mm, 130 * mm, 100 * mm, 100 * mm) // exactly 10 cm
+  g.fillText('10 cm', w / 2, 185 * mm)
+  return c.toBuffer('image/jpeg', 92)
+}

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { basename, join } from 'node:path'
-import { setup, tick } from './helpers'
+import { fakeTemplate, setup, tick } from './helpers'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -842,5 +842,70 @@ describe('DEC-054 — photo lights, printer power, routine camera reset', () => 
     ctx.m.dispatch({ type: 'FINISH' })
     await tick(20_000)
     expect(log.filter((l) => l.startsWith('4'))).toEqual([])
+  })
+})
+
+describe('newspaper mode (DEC-058)', () => {
+  const pages = [
+    fakeTemplate('front', 1, { size: 'a3', width: 3508, height: 4961, photos: [{ kind: 'photo', photoNumber: 1, x: 351, y: 702, w: 2806, h: 1754, rotation: 0, opacity: 1, z: 0 }] }),
+    fakeTemplate('three', 3, { size: 'a3', width: 3508, height: 4961 })
+  ]
+
+  it('pays at the newspaper price, starts the countdown from the page choice, prints A3, no filter step', async () => {
+    const ctx = setup({ mode: 'newspaper', edit: { boothStep: true } }, pages)
+    expect(ctx.m.snapshot.prices).toEqual({ '1': 130, '2': 260, '3': 390 })
+    expect(ctx.m.snapshot.templates[0]!.slots![0]).toEqual({ x: 351 / 3508, y: 702 / 4961, w: 2806 / 3508, h: 1754 / 4961 })
+    await toWaitPayment(ctx, 2)
+    expect(ctx.m.snapshot.payment?.amount).toBe(260)
+    ctx.payment.simulatePaid(ctx.m.snapshot.payment!.chargeId)
+    await tick()
+    expect(ctx.m.snapshot.state).toBe('SelectTemplate')
+
+    ctx.m.dispatch({ type: 'SELECT_TEMPLATE', id: 'front' })
+    expect(ctx.m.snapshot.state).toBe('Countdown') // the live view was on screen already: no "ready?" page
+    await tick(ctx.config.capture.countdownSec * 1000)
+    expect(ctx.m.snapshot.state).toBe('Review')
+    expect(ctx.m.snapshot.session?.retakesLeft).toBe(1)
+    ctx.m.dispatch({ type: 'ACCEPT_SHOT' })
+    await tick()
+    expect(ctx.states).not.toContain('SelectFilter')
+    expect(ctx.states).not.toContain('Instruction')
+    expect(ctx.composer.calls[0]!.out).toBe(join('/tmp/S1', 'S1-printa3.jpg'))
+    expect(ctx.printer.sizes).toEqual(['a3'])
+    expect(ctx.printer.jobs).toEqual([{ file: join('/tmp/S1', 'S1-printa3.jpg'), copies: 2 }])
+    // the printer took the job at once, but the page is still sliding off the screen
+    expect(ctx.m.snapshot.state).toBe('Print')
+    expect(ctx.m.snapshot.slideSec).toBe(20)
+    await tick(19_000)
+    expect(ctx.m.snapshot.state).toBe('Print')
+    await tick(1_000)
+    expect(ctx.m.snapshot.state).toBe('ShowQR')
+  })
+
+  it('does not take money when the payment system is down (BR-01, like a kiosk)', async () => {
+    const ctx = setup({ mode: 'newspaper' }, pages)
+    ctx.payment.health = async () => ({ ready: false, error: 'down' })
+    await ctx.m.start()
+    ctx.m.dispatch({ type: 'TOUCH' })
+    await tick()
+    expect(ctx.m.snapshot.state).toBe('DeviceError')
+    expect(ctx.m.snapshot.error?.code).toBe('PAYMENT_NOT_READY')
+  })
+
+  it('a page with three photos shoots three times; a paid customer who walks away still gets the highlighted page', async () => {
+    const ctx = setup({ mode: 'newspaper' }, pages)
+    await toWaitPayment(ctx)
+    ctx.payment.simulatePaid(ctx.m.snapshot.payment!.chargeId)
+    await tick()
+    ctx.m.dispatch({ type: 'HIGHLIGHT_TEMPLATE', id: 'three' })
+    await tick(ctx.config.timeoutsSec.selectTemplate * 1000)
+    expect(ctx.m.snapshot.state).toBe('Countdown')
+    for (let i = 0; i < 3; i++) {
+      await tick(ctx.config.capture.countdownSec * 1000)
+      await tick(ctx.config.timeoutsSec.review * 1000)
+    }
+    await tick()
+    expect(ctx.camera.captured.length).toBe(3)
+    expect(ctx.printer.sizes).toEqual(['a3'])
   })
 })

@@ -1,0 +1,27 @@
+{
+  "name": "The Daily Moment",
+  "paper": "#f7f2e7",
+  "font": "Georgia, \"Leelawadee UI\", Tahoma, serif",
+  "color": "#161412",
+  "items": [
+    { "type": "rect", "x": 14, "y": 12, "w": 269, "h": 1.2 },
+    { "type": "text", "x": 14, "y": 15, "w": 90, "h": 6, "size": 3.8, "text": "VOL. 1 · NO. 1" },
+    { "type": "text", "x": 74, "y": 15, "w": 149, "h": 6, "size": 3.8, "align": "center", "text": "{date}" },
+    { "type": "text", "x": 193, "y": 15, "w": 90, "h": 6, "size": 3.8, "align": "right", "text": "SPECIAL EDITION" },
+    { "type": "text", "x": 14, "y": 23, "w": 269, "h": 33, "size": 29, "weight": "bold", "align": "center", "valign": "middle", "fit": true, "font": "\"Times New Roman\", Georgia, serif", "text": "The Daily Moment" },
+    { "type": "rect", "x": 14, "y": 58, "w": 269, "h": 1.2 },
+    { "type": "rect", "x": 14, "y": 60.4, "w": 269, "h": 0.4 },
+    { "type": "text", "x": 14, "y": 62.5, "w": 269, "h": 7, "size": 4.2, "italic": true, "align": "center", "text": "Every face tells a story · Printed while you wait" },
+    { "type": "rect", "x": 14, "y": 72, "w": 269, "h": 10, "fill": "#a8241c" },
+    { "type": "text", "x": 14, "y": 72, "w": 269, "h": 10, "size": 5.2, "weight": "bold", "color": "#ffffff", "align": "center", "valign": "middle", "letterSpacing": 1.2, "font": "Arial, Tahoma, sans-serif", "text": "FRONT PAGE EXCLUSIVE" },
+    { "type": "text", "x": 14, "y": 86, "w": 269, "h": 28, "size": 22, "weight": "bold", "align": "center", "valign": "middle", "fit": true, "text": "Spotted: The Stars of Tonight" },
+    { "type": "text", "x": 30, "y": 115, "w": 237, "h": 11, "size": 5.6, "italic": true, "align": "center", "valign": "middle", "fit": true, "text": "Our reporters caught the brightest smiles of the evening — and here they are." },
+    { "type": "photo", "x": 14, "y": 129, "w": 269, "h": 176 },
+    { "type": "rect", "x": 14, "y": 129, "w": 269, "h": 176, "stroke": "#161412", "lineWidth": 0.5 },
+    { "type": "text", "x": 14, "y": 307, "w": 269, "h": 6, "size": 3.5, "italic": true, "text": "Pictured: today's guests of honour, moments before the presses started rolling." },
+    { "type": "rect", "x": 14, "y": 316, "w": 269, "h": 0.4 },
+    { "type": "text", "x": 14, "y": 320, "w": 269, "h": 68, "size": 3.7, "columns": 3, "gap": 7, "align": "justify", "lineHeight": 1.38, "text": "It was the kind of night people will talk about for years. Guests arrived dressed for the occasion, friends found each other across the room, and one corner quickly became the place everybody wanted to be.\nWord travelled fast. By the time the music started, a small crowd had gathered to see who would make tomorrow's front page. Nobody expected the newsroom to move this quickly — the page you are holding was set, printed and handed over within minutes of the shutter.\nWitnesses describe the mood as warm, loud and full of laughter. \"We came for the evening and left with a newspaper,\" one guest said, holding the still-warm page up for friends to see.\nEditors agree that the people on this page were the story of the day. Keep this copy somewhere safe: it is the only edition ever printed." },
+    { "type": "rect", "x": 14, "y": 392, "w": 269, "h": 1.2 },
+    { "type": "text", "x": 14, "y": 396, "w": 269, "h": 10, "size": 4.6, "italic": true, "align": "center", "valign": "middle", "text": "Smile today. Headline tomorrow." }
+  ]
+}

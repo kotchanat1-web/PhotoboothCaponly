@@ -79,6 +79,7 @@
   },
   "share": { "baseUrl": "", "key": "" },
   "motion": { "enabled": true, "ffmpegExe": "" },
+  "newspaper": { "prices": { "1": 130, "2": 260, "3": 390 }, "dir": "", "layouts": [], "fit": "auto", "slideSec": 20 },
   "paths": { "sessionsDir": "", "logsDir": "", "templatesDir": "" },
   "logRetentionDays": 30
 }

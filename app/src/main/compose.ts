@@ -3,6 +3,7 @@ import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { createCanvas, loadImage, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas'
 import type { TemplateDef } from './templates'
+import { drawText } from './textLayout'
 
 // IMG-3: compose captured photos into the template at full print resolution (600 dpi).
 // DEC-011: @napi-rs/canvas (Skia).
@@ -74,6 +75,20 @@ export async function renderTemplate(t: TemplateDef, photos: PhotoSource[], imag
           ctx.drawImage(src, r.x, r.y, r.w, r.h)
         }
       })
+    } else if (el.kind === 'text') {
+      drawInBox(ctx, el, el.rotation, el.opacity, () => drawText(ctx, el))
+    } else if (el.kind === 'rect') {
+      drawInBox(ctx, el, el.rotation, el.opacity, (w, h) => {
+        if (el.fill) {
+          ctx.fillStyle = el.fill
+          ctx.fillRect(0, 0, w, h)
+        }
+        if (el.stroke && el.lineWidth > 0) {
+          ctx.strokeStyle = el.stroke
+          ctx.lineWidth = el.lineWidth
+          ctx.strokeRect(el.lineWidth / 2, el.lineWidth / 2, w - el.lineWidth, h - el.lineWidth)
+        }
+      })
     } else {
       let img = images?.get(el.path)
       if (!img) {
@@ -87,7 +102,24 @@ export async function renderTemplate(t: TemplateDef, photos: PhotoSource[], imag
       })
     }
   }
+  if (t.mono) toGray(ctx, t.width, t.height)
   return canvas
+}
+
+/** DEC-058: a black-and-white newspaper page (Rec. 601 luma, the way newsprint photos usually look) */
+export function toGray(ctx: SKRSContext2D, w: number, h: number): void {
+  // in bands, so a 17 MP page does not need a second full copy of its pixels at once
+  const band = 512
+  for (let y = 0; y < h; y += band) {
+    const rows = Math.min(band, h - y)
+    const img = ctx.getImageData(0, y, w, rows)
+    const d = img.data
+    for (let i = 0; i < d.length; i += 4) {
+      const v = (d[i]! * 299 + d[i + 1]! * 587 + d[i + 2]! * 114 + 500) / 1000
+      d[i] = d[i + 1] = d[i + 2] = v
+    }
+    ctx.putImageData(img, 0, y)
+  }
 }
 
 /**

@@ -4,7 +4,8 @@
 import type { LookInfo, PhotoEdit } from './edit'
 
 /** studio = photographer + staff screen (DEC-020, shared/studio.ts); it does not use the booth state machine */
-export type BoothMode = 'kiosk' | 'event' | 'studio'
+/** newspaper = a kiosk that prints one A3 newspaper page per sheet on an inkjet (DEC-058) */
+export type BoothMode = 'kiosk' | 'event' | 'studio' | 'newspaper'
 
 export type StateName =
   | 'Idle'
@@ -31,10 +32,15 @@ export type StateName =
 export interface TemplateInfo {
   id: string
   name: string
-  size: '4x6' | '2x6'
+  size: '4x6' | '2x6' | 'a3'
   shots: number
   /** booth:// URL of the old system preview.png, if any */
   previewUrl: string | null
+  /** DEC-058: a black-and-white page (the live view is shown grey too) */
+  mono?: boolean
+  /** DEC-058: where each photo lies on the page, as parts of its width and height (photo 1 first); the newspaper
+   * page shows the live view there while the customer chooses */
+  slots?: { x: number; y: number; w: number; h: number }[]
 }
 
 export interface PaymentView {
@@ -108,6 +114,8 @@ export interface Snapshot {
   couponEnabled: boolean
   /** DEC-045: why the last code was not taken */
   couponError: string | null
+  /** DEC-058: seconds the printed newspaper page takes to slide off the screen */
+  slideSec?: number
 }
 
 export type UiEvent =

@@ -45,6 +45,7 @@ import { ALL_PHOTOS_LINES, renderSign } from './studio/sign'
 import { Studio } from './studio/studio'
 import { Tether } from './studio/tether'
 import { loadTemplates } from './templates'
+import { loadLayouts, onDay, writePreviews } from './newspaper'
 import { lightReport, meanBrightness, previewUrl } from './liveBrightness'
 import { LookStore, makeLook } from './liveLook'
 import { advise, type Settings, CLOSE_ENOUGH_STOPS, FACE_TARGET, fNumber, isoNumber, MEAN_TARGET, shutterSeconds, stopsNeeded } from './exposureAdvice'
@@ -80,9 +81,15 @@ const logger = new WatchedLogger(fileLogger)
 // dev: the repo's Templates/ folder; installed: the copy inside the installer (resources/Templates, ISS-005).
 // paths.templatesDir in local.json replaces it, e.g. to add frames without a new installer
 const templatesDir = resolve(config.paths.templatesDir || join(app.getAppPath(), '..', 'Templates'))
-const loaded = loadTemplates(templatesDir)
+// DEC-058: a newspaper booth offers its A3 pages instead of the photo frames: the program's samples, then the booth's own
+const newspaperMode = config.mode === 'newspaper'
+const newspaperDirs = [
+  app.isPackaged ? join(process.resourcesPath, 'newspapers') : join(app.getAppPath(), 'newspapers'),
+  resolve(config.newspaper.dir || join(dataDir, 'newspapers'))
+]
+const loaded = newspaperMode ? loadLayouts(newspaperDirs, config.newspaper.layouts) : loadTemplates(templatesDir)
 for (const e of loaded.errors) logger.log('error', 'template.invalid', e)
-logger.log('info', 'templates.loaded', { dir: templatesDir, count: loaded.templates.length, visible: loaded.templates.filter((t) => t.visible).length })
+logger.log('info', 'templates.loaded', { dir: newspaperMode ? newspaperDirs.join(' + ') : templatesDir, count: loaded.templates.length, visible: loaded.templates.filter((t) => t.visible).length })
 const templatesById = new Map(loaded.templates.map((t) => [t.id, t]))
 
 const rpc = new RendererRpc(ipcMain)
@@ -118,7 +125,8 @@ const windowsPrinter =
         file: join(dataDir, 'printer.json'),
         logger,
         // a booth that takes real money must not "print" into files because nobody chose a printer (BR-01)
-        fallback: config.printer.driver === 'auto' && !(config.mode === 'kiosk' && config.payment.provider === 'server') ? mockPrinter : undefined,
+        fallback: config.printer.driver === 'auto' && !((config.mode === 'kiosk' || config.mode === 'newspaper') && config.payment.provider === 'server') ? mockPrinter : undefined,
+        newspaperFit: config.newspaper.fit,
         toFileDir: process.env['PHOTOBOOTH_PRINT_TO'] || undefined
       })
 const printer: PrinterDriver = windowsPrinter ?? mockPrinter
@@ -420,7 +428,8 @@ function createMachine(payment: PaymentProvider): BoothMachine {
     logger,
     templates: loaded.templates,
     looks: editor.looks.filter((l) => config.edit.looks.includes(l.id)),
-    compose: (t, photos, out, edit) => composeLargePhotos(t, photos, out, editor.forPrint(edit)),
+    // DEC-058: {date} on a newspaper page is the day it is printed
+    compose: (t, photos, out, edit) => composeLargePhotos(t.size === 'a3' ? onDay(t, new Date()) : t, photos, out, editor.forPrint(edit)),
     share: boothShare,
     eventEdit: () => boothShare.event?.edit,
     urls: {
@@ -691,7 +700,7 @@ async function main(): Promise<void> {
     ipcMain.handle('studio:camera', () => tether.info)
     ipcMain.handle('studio:camera-set', (_e, key: ExposureKey, value: string) => tether.setExposure(key, value))
     ipcMain.handle('studio:camera-shoot', () => tether.shoot())
-    ipcMain.handle('studio:printer', () => windowsPrinter?.info() ?? { name: null, printers: [], error: 'ตั้งไว้ให้พิมพ์ลงไฟล์ (printer.driver)', forms: { '4x6': null, '2x6': null } })
+    ipcMain.handle('studio:printer', () => windowsPrinter?.info() ?? { name: null, printers: [], error: 'ตั้งไว้ให้พิมพ์ลงไฟล์ (printer.driver)', forms: { '4x6': null, '2x6': null, a3: null } })
     ipcMain.handle('studio:printer-choose', async (_e, name: string | null) => {
       windowsPrinter?.choose(name)
       await studio.printerChanged()
@@ -763,6 +772,10 @@ async function main(): Promise<void> {
     return
   }
 
+  if (newspaperMode) {
+    // the small pages the customer chooses from, with holes for the live view (made again at every start: {date})
+    for (const e of await writePreviews(loaded.templates, join(dataDir, 'newspaper-previews'), new Date())) logger.log('error', 'newspaper.preview_failed', e)
+  }
   const payment = createPayment()
   const machine = createMachine(payment)
   lightsOff = () => machine.lightsOff()
@@ -793,7 +806,7 @@ async function main(): Promise<void> {
   }
   // DEC-039: Shutter / F / ISO / WB of the DSLR from the notebook; null = no DSLR (webcam or mock).
   // DEC-055: also from the kiosk's settings window ("Camera Settings" of the old program)
-  if (config.mode === 'event' || config.mode === 'kiosk') {
+  if (config.mode === 'event' || config.mode === 'kiosk' || config.mode === 'newspaper') {
     const dslr = builtin ?? digicam
     ipcMain.handle('event:camera', async (): Promise<CameraSettingsInfo | null> => {
       if (!dslr?.settings) return null
@@ -934,7 +947,7 @@ async function main(): Promise<void> {
     })
   }
   machine.subscribe(push)
-  if (config.mode === 'kiosk') kioskStaff(win, machine, loadInto)
+  if (config.mode === 'kiosk' || config.mode === 'newspaper') kioskStaff(win, machine, loadInto)
   ipcMain.handle('booth:get-snapshot', () => machine.snapshot)
   ipcMain.on('booth:event', (_e, ev: UiEvent) => machine.dispatch(ev))
   // DEC-035: the live view of one countdown; a retake writes the same file again
@@ -982,7 +995,7 @@ async function main(): Promise<void> {
   }
 
   // ADM-4 / DEC-026: only a booth that takes real money reports; it has the server address and key already
-  if (config.mode === 'kiosk' && config.payment.provider === 'server') {
+  if ((config.mode === 'kiosk' || config.mode === 'newspaper') && config.payment.provider === 'server') {
     const ready = (p: Promise<{ ready: boolean; error?: string }>, name: string) => p.then((s) => (s.ready ? null : `${name}ไม่พร้อม: ${s.error ?? 'ไม่ทราบสาเหตุ'}`))
     const stats = new MachineStats(app.getPath('pictures')) // where the photos go
     const reporter = new Reporter({
@@ -1077,7 +1090,8 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
   ipcMain.handle('settings:get', (): KioskSettings => {
     const c = current()
     return {
-      prices: c.prices,
+      // DEC-058: a newspaper booth shows and changes its own price per A3 sheet
+      prices: newspaperMode ? c.newspaper.prices : c.prices,
       countdownSec: c.capture.countdownSec,
       maxRetakes: c.capture.maxRetakes,
       reviewSec: c.timeoutsSec.review,
@@ -1109,7 +1123,7 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
     // the old "someone is using it" / "paid" lights must not switch a channel that now has another job
     const free = (k: 'sessionActive' | 'paid') => (used.has(c.relay.channels[k]) ? 0 : c.relay.channels[k])
     const error = patchLocalConfig(localConfigPath, JSON.parse(readFileSync(join(configDir, 'default.json'), 'utf8')) as BoothConfig, {
-      prices: Object.fromEntries(Object.entries(s.prices).map(([k, v]) => [k, n(v)])),
+      ...(newspaperMode ? { newspaper: { prices: Object.fromEntries(Object.entries(s.prices).map(([k, v]) => [k, n(v)])) } } : { prices: Object.fromEntries(Object.entries(s.prices).map(([k, v]) => [k, n(v)])) }),
       capture: { countdownSec: n(s.countdownSec), maxRetakes: n(s.maxRetakes) },
       timeoutsSec: { review: n(s.reviewSec) },
       payment: { qrExpirySec: n(s.qrExpirySec) },
@@ -1173,7 +1187,7 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
     graphics.clear(key)
     pushGraphics()
   })
-  const noPrinter = { name: null, printers: [], error: 'ตั้งไว้ให้พิมพ์ลงไฟล์ (printer.driver)', forms: { '4x6': null, '2x6': null } }
+  const noPrinter = { name: null, printers: [], error: 'ตั้งไว้ให้พิมพ์ลงไฟล์ (printer.driver)', forms: { '4x6': null, '2x6': null, a3: null } }
   const answer = (p: Promise<void> | undefined) => p?.then(() => null, errorText) ?? null
   ipcMain.handle('settings:printer', () => windowsPrinter?.info() ?? noPrinter)
   ipcMain.handle('settings:printer-choose', (_e, name: string | null) => {
@@ -1188,7 +1202,7 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
   ipcMain.handle('settings:prints', () => recentPrints(sessionsDir))
   ipcMain.handle('settings:reprint', async (_e, sessionId: string, file: string, copies: number): Promise<string | null> => {
     if (!SAFE_SEGMENT.test(String(sessionId)) || !SAFE_FILE.test(String(file))) return 'ไม่พบไฟล์'
-    const m = /-print(2x6|4x6)\.jpg$/.exec(file)
+    const m = /-print(2x6|4x6|a3)\.jpg$/.exec(file)
     const path = resolve(sessionsDir, sessionId, file)
     if (!m || !path.startsWith(sessionsDir + sep) || !existsSync(path)) return 'ไม่พบไฟล์'
     if (!free()) return 'พิมพ์ซ้ำได้เมื่อไม่มีลูกค้ากำลังใช้ตู้'

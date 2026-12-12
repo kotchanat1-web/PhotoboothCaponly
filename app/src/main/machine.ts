@@ -96,13 +96,14 @@ export class BoothMachine {
       name: t.name,
       size: t.size,
       shots: t.photos.length,
-      previewUrl: t.previewPath ? d.urls.preview(t.id) : null
+      previewUrl: t.previewPath ? d.urls.preview(t.id) : null,
+      ...(t.size === 'a3' ? { mono: t.mono === true, slots: t.photos.map((p) => ({ x: p.x / t.width, y: p.y / t.height, w: p.w / t.width, h: p.h / t.height })) } : {})
     }))
     this.snap = {
       state: 'Idle',
       mode: c.mode,
       deadline: null,
-      prices: c.prices,
+      prices: this.prices,
       currency: c.currency,
       templates,
       selectedTemplateId: templates[0]!.id,
@@ -119,9 +120,19 @@ export class BoothMachine {
       },
       devPayment: d.payment.id === 'mock',
       couponEnabled: Object.keys(c.coupons ?? {}).length > 0,
-      couponError: null
+      couponError: null,
+      ...(c.mode === 'newspaper' ? { slideSec: c.newspaper.slideSec } : {})
     }
     d.payment.onPaid((chargeId) => this.onPaid(chargeId))
+  }
+
+  /** DEC-058: a newspaper booth takes money like a kiosk, with its own price per A3 sheet */
+  private get paidMode(): boolean {
+    return this.d.config.mode === 'kiosk' || this.d.config.mode === 'newspaper'
+  }
+
+  private get prices(): Record<string, number> {
+    return this.d.config.mode === 'newspaper' ? this.d.config.newspaper.prices : this.d.config.prices
   }
 
   private get startEdit(): PhotoEdit {
@@ -366,7 +377,7 @@ export class BoothMachine {
     if (!printer.ready) return this.deviceError('PRINTER_NOT_READY', `ปริ้นเตอร์ไม่พร้อม: ${printer.error ?? 'unknown'}`)
 
     // DEC-019 (BR-01 extension): never show a payment screen if the payment server / gateway cannot confirm payments
-    if (this.d.config.mode === 'kiosk') {
+    if (this.paidMode) {
       let pay
       try {
         pay = await this.d.payment.health()
@@ -388,7 +399,7 @@ export class BoothMachine {
 
     const picked = this.pendingTemplate
     this.pendingTemplate = null
-    if (this.d.config.mode === 'kiosk') this.enter('SelectPayment')
+    if (this.paidMode) this.enter('SelectPayment')
     else if (picked && this.templateExists(picked)) this.chooseTemplate(picked, 'operator')
     else this.enter('SelectTemplate') // MODE-3: event mode skips payment
   }
@@ -462,7 +473,7 @@ export class BoothMachine {
   private async createCharge(qty: number): Promise<void> {
     let amount: number
     try {
-      amount = priceFor(qty, this.d.config.prices)
+      amount = priceFor(qty, this.prices)
     } catch (e) {
       this.d.logger.log('warn', 'payment.invalid_qty', { qty })
       return
@@ -577,7 +588,9 @@ export class BoothMachine {
       selectedTemplateId: t.id,
       session: { ...this.snap.session!, templateId: t.id, shotsTotal: t.photos.length, shotIndex: 0, captures: [], slotAspects: t.photos.map((p) => p.w / p.h) }
     }
-    this.enter('Instruction')
+    // DEC-058: the newspaper customer chose while watching the live view — the countdown starts at once
+    if (this.d.config.mode === 'newspaper') this.beginShot(1)
+    else this.enter('Instruction')
   }
 
   /** Warn (not block) when the camera frame is too small for the template's slots — prints would be soft. */
@@ -812,7 +825,7 @@ export class BoothMachine {
   private finishCapture(): void {
     this.roundsSinceCycle++
     this.note('capture.done', `${this.record?.captures.length ?? 0} shots`)
-    // DEC-036: events print with the event's own settings, no step in between
+    // DEC-036: events print with the event's own settings, no step in between; DEC-058: a newspaper page too
     this.enter(this.d.config.edit.boothStep && this.d.config.mode === 'kiosk' ? 'SelectFilter' : 'Compose')
   }
 
@@ -855,12 +868,15 @@ export class BoothMachine {
   private async print(epoch: number): Promise<void> {
     const rec = this.record
     if (!rec?.print) return this.fail('NO_PRINT_FILE', 'ไม่มีไฟล์สำหรับพิมพ์', this.isPaid())
+    // DEC-058: the newspaper page slides off the screen; the screen moves on only after it is gone
+    const slide = this.d.config.mode === 'newspaper' ? this.sleep(this.d.config.newspaper.slideSec * 1000) : Promise.resolve()
     try {
       await this.d.printer.print(join(this.d.store.sessionDir(rec), rec.print.file), rec.print.copies, {
-        size: rec.print.file.endsWith('2x6.jpg') ? '2x6' : '4x6',
+        size: rec.print.file.endsWith('2x6.jpg') ? '2x6' : rec.print.file.endsWith('a3.jpg') ? 'a3' : '4x6',
         // before this screen gives up, so the pictures do not come out in front of the next customer
         timeoutMs: Math.max(1, this.d.config.timeoutsSec.print - 10) * 1000
       })
+      await slide
       if (epoch !== this.epoch) return
       rec.print.status = 'printed'
       this.note('print.ok', `${rec.print.copies} copies`)

@@ -9,6 +9,7 @@ import { ConfirmCancel, CreatingCharge, EnterCoupon, SelectPayment, SelectQty, W
 import { CheckDevices, Composing, DeviceError, ErrorScreen, Idle, Printing, RecoverCamera, ShowQR } from './screens/Status'
 import { SelectFilter } from './screens/Filter'
 import { SelectTemplate } from './screens/Template'
+import { PrintingNewspaper, SelectNewspaper } from './screens/Newspaper'
 
 window.booth.handleRpc('camera:grab', grabFrame)
 window.booth.handleRpc('camera:probe', probeWebcam)
@@ -81,7 +82,7 @@ function render(s: Snapshot) {
     case 'ConfirmCancel':
       return <ConfirmCancel s={s} />
     case 'SelectTemplate':
-      return <SelectTemplate s={s} />
+      return s.mode === 'newspaper' ? <SelectNewspaper s={s} /> : <SelectTemplate s={s} />
     case 'Instruction':
       return <Instruction s={s} />
     case 'Countdown':
@@ -95,7 +96,7 @@ function render(s: Snapshot) {
     case 'Compose':
       return <Composing />
     case 'Print':
-      return <Printing s={s} />
+      return s.mode === 'newspaper' ? <PrintingNewspaper s={s} /> : <Printing s={s} />
     case 'ShowQR':
       return <ShowQR s={s} />
     case 'Error':

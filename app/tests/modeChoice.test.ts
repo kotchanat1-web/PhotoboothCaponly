@@ -13,6 +13,7 @@ describe('DEC-046 which mode the program opens in', () => {
   it('--mode= on the command line skips the question; anything else is no choice', () => {
     expect(modeFromArgs(['electron.exe', '.', '--mode=event'])).toBe('event')
     expect(modeFromArgs(['electron.exe', '.', '--mode=studio'])).toBe('studio')
+    expect(modeFromArgs(['electron.exe', '.', '--mode=newspaper'])).toBe('newspaper')
     expect(modeFromArgs(['electron.exe', '.', '--mode=party'])).toBeNull()
     expect(modeFromArgs(['electron.exe', '.'])).toBeNull()
   })
@@ -35,9 +36,9 @@ describe('DEC-046 which mode the program opens in', () => {
     expect(readLastMode(f)).toBe('kiosk')
   })
 
-  it('the page offers the three modes and starts the last one by itself', () => {
+  it('the page offers the four modes and starts the last one by itself', () => {
     const h = chooserHtml('event', 15)
-    for (const m of ['kiosk', 'event', 'studio']) expect(h).toContain(`choose:${m}`)
+    for (const m of ['kiosk', 'event', 'studio', 'newspaper']) expect(h).toContain(`choose:${m}`)
     expect(h).toContain("location.href='choose:event'};")
     expect(h).toContain('>15<')
   })

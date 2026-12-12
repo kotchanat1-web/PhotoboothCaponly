@@ -107,7 +107,7 @@ export class MemoryStore implements SessionStore {
   }
 }
 
-export function setup(override: unknown = {}) {
+export function setup(override: unknown = {}, templates: TemplateDef[] = TEMPLATES) {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-11-19T10:00:00'))
   const config = defaultConfig(override)
@@ -130,7 +130,7 @@ export function setup(override: unknown = {}) {
     relay,
     store,
     logger,
-    templates: TEMPLATES,
+    templates,
     compose: async (t, photos, out, edit) => {
       composer.edits.push(edit)
       composer.calls.push({ id: t.id, photos, out })
