@@ -91,3 +91,5 @@
 .gt-cancel { background: rgba(0, 0, 0, 0.6); font-size: 3.5vh; padding: 2vh 4vw; border-radius: 1.5vh; }
 .gt-retake { background: rgba(0, 0, 0, 0.7); font-size: 4.5vh; padding: 3vh 5vw; border-radius: 2vh; }
 .gt-ok { background: #2a9d8f; font-size: 4.5vh; padding: 3vh 5vw; border-radius: 2vh; }
+/* CHG-064: everything shown over the camera sits above the aiming guide (DEC-051) */
+.ev-camera > .ev-shot, .ev-camera > .countdown, .ev-camera > .flash, .ev-camera > .review, .ev-camera > .ev-print, .ev-camera > .ev-caption { z-index: 2; }

@@ -38,7 +38,8 @@ export function CaptureStage({ s }: { s: Snapshot }) {
   useCountdownClip(s)
   return (
     <div className="capture">
-      <LiveView cfg={s.liveView} guide={sv.slotAspects?.[Math.max(1, sv.shotIndex) - 1]} />
+      {/* DEC-051: the aiming guide is for aiming only; CHG-064: off while the photo just taken is shown */}
+      <LiveView cfg={s.liveView} guide={s.state === 'Review' ? undefined : sv.slotAspects?.[Math.max(1, sv.shotIndex) - 1]} />
       <div className="shot-counter">
         {t.shot} {sv.shotIndex}/{sv.shotsTotal}
       </div>

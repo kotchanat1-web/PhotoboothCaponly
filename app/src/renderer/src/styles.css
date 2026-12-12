@@ -111,6 +111,8 @@ button.secondary { background: #444; border: 2px solid #fff; }
 .liveview-wrap { display: grid; grid-template: 100% / 100%; width: 100%; height: 100%; place-items: center; }
 .liveview-wrap > .liveview { grid-area: 1 / 1; }
 .liveview-guide { pointer-events: none; position: relative; z-index: 1; }
+/* CHG-064: counter, countdown, flash and the photo just taken always sit above the aiming guide */
+.capture > .shot-counter, .capture > .countdown, .capture > .flash, .capture > .review, .capture > .review-actions { z-index: 2; }
 
 /* DEC-055: screens on the kiosk's own pictures */
 .gx-wrap { position: fixed; inset: 0; background: #1a0405; display: flex; align-items: center; justify-content: center; }
