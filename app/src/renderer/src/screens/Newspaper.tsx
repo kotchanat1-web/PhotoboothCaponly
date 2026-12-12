@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { Snapshot, TemplateInfo } from '../../../shared/types'
 import { LiveView } from '../liveview'
 import { t } from '../strings'
-import { send, TimeoutBadge } from './common'
+import { send, TimeoutBadge, useRemaining } from './common'
 
 // DEC-058: the newspaper booth. The customer picks a page while the live view already sits in its photo places,
 // and after the photos the printed page slides slowly down off the screen while the printer prints it.
@@ -37,16 +37,61 @@ function MirrorSlot({ mirror }: { mirror: boolean }) {
   return <canvas ref={ref} className="liveview" style={{ transform: mirror ? 'scaleX(-1)' : undefined }} />
 }
 
-/** The page with the live view in its photo places. */
-export function LivePage({ s, tp }: { s: Snapshot; tp: TemplateInfo }) {
+/**
+ * The page with the live view in its photo places; `photos[i]` = a photo already taken for place i, shown there
+ * instead (the customer sees the page as it will be printed). The camera is read in the first place still open.
+ */
+export function LivePage({ s, tp, photos = [] }: { s: Snapshot; tp: TemplateInfo; photos?: (string | null | undefined)[] }) {
+  const live = (tp.slots ?? []).findIndex((_, i) => !photos[i])
   return (
     <div className={`np-page ${tp.mono ? 'np-mono' : ''}`}>
       {(tp.slots ?? []).map((slot, i) => (
-        <div key={`${tp.id}-${i}`} className={`np-slot ${i === 0 ? 'np-slot-first' : ''}`} style={slotStyle(slot)}>
-          {i === 0 ? <LiveView cfg={s.liveView} /> : <MirrorSlot mirror={s.liveView.mirror} />}
+        <div key={`${tp.id}-${i}`} className={`np-slot ${i === live ? 'np-slot-first' : ''}`} style={slotStyle(slot)}>
+          {photos[i] ? <img className="np-shot" src={photos[i]!} alt="" /> : i === live ? <LiveView cfg={s.liveView} /> : <MirrorSlot mirror={s.liveView.mirror} />}
         </div>
       ))}
       {tp.previewUrl ? <img className="np-paper" src={tp.previewUrl} alt="" /> : <div className="np-paper slot">{tp.name}</div>}
+    </div>
+  )
+}
+
+/** Countdown → Shooting → Review on the chosen page itself, not on a full-screen live view. */
+export function NewspaperCapture({ s }: { s: Snapshot }) {
+  const sv = s.session!
+  const r = useRemaining(s.deadline)
+  const tp = s.templates.find((x) => x.id === sv.templateId) ?? s.templates[0]!
+  // places before this shot show their photos; this one shows its photo once taken (Review)
+  const photos = (tp.slots ?? []).map((_, i) => (i < sv.shotIndex - 1 || (i === sv.shotIndex - 1 && s.state === 'Review') ? sv.captures[i] : null))
+  return (
+    <div className="np-capture">
+      <div className="np-top">
+        {sv.shotsTotal > 1 && (
+          <div className="np-counter">
+            {t.shot} {sv.shotIndex}/{sv.shotsTotal}
+          </div>
+        )}
+      </div>
+      <div className="np-stage">
+        <LivePage s={s} tp={tp} photos={photos} />
+        {s.state === 'Countdown' && <div className="countdown">{r}</div>}
+        {s.state === 'Shooting' && <div className="flash" />}
+      </div>
+      <div className="np-actions">
+        {s.state === 'Review' ? (
+          <>
+            {sv.retakesLeft > 0 && (
+              <button className="big secondary" onClick={() => send({ type: 'RETAKE' })}>
+                {t.retake} ({t.retakesLeft} {sv.retakesLeft})
+              </button>
+            )}
+            <button className="big" onClick={() => send({ type: 'ACCEPT_SHOT' })}>
+              {sv.shotIndex < sv.shotsTotal ? t.useThisPhoto : t.printThisPage} ({r})
+            </button>
+          </>
+        ) : (
+          <h2>{t.smile}</h2>
+        )}
+      </div>
     </div>
   )
 }

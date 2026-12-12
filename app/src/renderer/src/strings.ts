@@ -52,6 +52,7 @@ export const t = {
   composing: 'กำลังประกอบรูป…',
   printing: 'กำลังพิมพ์',
   pleaseWait: 'กรุณารอสักครู่ แล้วรับรูปที่ช่องด้านล่าง',
+  printThisPage: 'พิมพ์หน้านี้',
   chooseNewspaper: 'เลือกหน้าหนังสือพิมพ์',
   printingNewspaper: 'กำลังพิมพ์หนังสือพิมพ์ของคุณ',
   newspaperPickup: 'รอรับหน้าหนังสือพิมพ์ที่เครื่องพิมพ์ได้เลย',

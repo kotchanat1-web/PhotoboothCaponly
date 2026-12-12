@@ -150,23 +150,50 @@ button.secondary { background: #444; border: 2px solid #fff; }
 .theme-gx .gx-spot:disabled { background: rgba(40, 10, 10, 0.45); }
 .theme-gx .gx-dev { background: #444; border: 2px dashed #ffd166; box-shadow: none; color: #ffd166; }
 
-/* DEC-058: newspaper booth — choose a page with the live view in it; the printed page slides down off the screen */
-.np-choose { display: flex; height: 100%; align-items: center; justify-content: center; gap: 3vw; padding: 2vh 2vw; box-sizing: border-box; background: #1b1b1b; }
-.np-page { position: relative; height: 92vh; aspect-ratio: 297 / 420; background: #555; box-shadow: 0 1vh 5vh rgba(0,0,0,0.7); }
+/* DEC-058: newspaper booth — choose a page with the live view in it, shoot on the page itself; the printed page
+   slides down off the screen. Made for an upright 24" screen (1080×1920); a landscape screen works too. */
+.np-page { position: relative; aspect-ratio: 297 / 420; height: min(92vh, calc(60vw * 420 / 297)); background: #555; box-shadow: 0 1vh 5vh rgba(0,0,0,0.7); flex: none; }
 .np-slot { position: absolute; overflow: hidden; background: #222; }
 .np-slot .liveview-wrap { width: 100%; height: 100%; display: block; }
-.np-slot .liveview { width: 100%; height: 100%; max-width: none; object-fit: cover; display: block; }
+.np-slot .liveview, .np-shot { width: 100%; height: 100%; max-width: none; object-fit: cover; display: block; }
 .np-slot .liveview-guide { display: none; }
+.np-mono .np-slot { filter: grayscale(1); }
 .np-paper { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+
+.np-choose { display: flex; height: 100%; align-items: center; justify-content: center; gap: 3vw; padding: 2vh 2vw; box-sizing: border-box; background: #1b1b1b; }
 .np-side { display: flex; flex-direction: column; gap: 2.5vh; align-items: center; max-height: 92vh; min-width: 28vw; }
 .np-side h1 { margin: 0; }
 .np-thumbs { display: grid; grid-template-columns: repeat(2, 13vh); gap: 1.5vh; overflow-y: auto; padding: 0.5vh; }
-.np-thumb { padding: 0; background: #2a2a2a; border: 4px solid transparent; border-radius: 0.6vh; display: flex; flex-direction: column; color: #eee; font-size: 1.5vh; overflow: hidden; }
+.np-thumb { padding: 0; background: #2a2a2a; border: 4px solid transparent; border-radius: 0.6vh; display: flex; flex-direction: column; color: #eee; font-size: 1.5vh; overflow: hidden; flex: none; }
 .np-thumb img { width: 100%; aspect-ratio: 297 / 420; object-fit: contain; display: block; background: #777; }
 .np-thumb span { padding: 0.4vh; text-align: center; }
 .np-thumb.active { border-color: #fff; }
+
+.np-capture { display: flex; flex-direction: column; height: 100%; align-items: center; justify-content: center; gap: 2vh; background: #1b1b1b; box-sizing: border-box; padding: 2vh 2vw; }
+.np-top { min-height: 4vh; }
+.np-counter { font-size: 3vh; background: rgba(0,0,0,0.5); padding: 0.8vh 1.5vw; border-radius: 1vh; }
+.np-stage { position: relative; display: flex; align-items: center; justify-content: center; }
+.np-stage .np-page { height: min(78vh, calc(92vw * 420 / 297)); }
+.np-stage .countdown { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.np-actions { display: flex; gap: 3vw; min-height: 9vh; align-items: center; }
+.np-actions h2 { margin: 0; }
+
 .np-printing { position: relative; height: 100%; overflow: hidden; background: radial-gradient(circle at 50% 30%, #333, #111 75%); }
 .np-msg { position: absolute; top: 3vh; left: 0; right: 0; text-align: center; z-index: 2; text-shadow: 0 0 2vh #000; }
-.np-out { position: absolute; left: 50%; top: 16vh; height: 80vh; transform: translate(-50%, 0); box-shadow: 0 2vh 6vh rgba(0,0,0,0.8); animation: np-out 20s cubic-bezier(0.45, 0, 0.75, 1) forwards; }
+.np-out { position: absolute; left: 50%; top: 16vh; height: min(80vh, calc(92vw * 420 / 297)); transform: translate(-50%, 0); box-shadow: 0 2vh 6vh rgba(0,0,0,0.8); animation: np-out 20s cubic-bezier(0.45, 0, 0.75, 1) forwards; }
 @keyframes np-out { from { transform: translate(-50%, 0); } to { transform: translate(-50%, 110vh); } }
-.np-mono .np-slot { filter: grayscale(1); }
+
+/* upright screen: the page on top, the choices underneath */
+@media (orientation: portrait) {
+  .np-choose { flex-direction: column; justify-content: flex-start; gap: 1.5vh; padding-top: 2vh; }
+  .np-choose .np-page { height: min(57vh, calc(94vw * 420 / 297)); }
+  .np-side { min-width: 0; max-height: none; width: 100%; gap: 1.5vh; }
+  .np-side h1 { font-size: 3vh; }
+  .np-thumbs { display: flex; grid-template-columns: none; overflow-x: auto; overflow-y: hidden; max-width: 96vw; }
+  .np-thumb { width: 10vh; font-size: 1.2vh; }
+  .np-side .timeout { position: static; }
+  .np-stage .np-page { height: min(74vh, calc(94vw * 420 / 297)); }
+  .np-actions .big { font-size: 2.6vh; padding: 1.6vh 3vw; white-space: nowrap; }
+  .np-msg h1 { font-size: 3.6vh; }
+  .np-out { top: 12vh; height: min(82vh, calc(94vw * 420 / 297)); }
+}
