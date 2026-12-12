@@ -90,7 +90,7 @@ static class Program
         {
             Connect();
             var t = new System.Windows.Forms.Timer { Interval = ReconnectMs };
-            t.Tick += (s, e) => { if (Camera() == null) Connect(); };
+            t.Tick += (s, e) => { if (Camera() == null) { DropUnopened(); Connect(); } };
             t.Start();
         }
         new Thread(WatchLiveView) { IsBackground = true, Name = "live view" }.Start();
@@ -104,6 +104,21 @@ static class Program
     {
         try { manager.ConnectToCamera(); }
         catch (Exception e) { LogLine("error", "connect: " + e.Message); }
+    }
+
+    /**
+     * CHG-065: a Canon that could not be opened (asleep, still busy after being plugged in, EOS Utility had it) stays in the
+     * library's list as "not connected", and the library never tries it again. Take it out, so the next round opens it anew.
+     */
+    static void DropUnopened()
+    {
+        foreach (var c in Copy(manager.ConnectedDevices))
+        {
+            if (c == null || c.IsConnected || !(c is CameraControl.Devices.Canon.CanonSDKBase)) continue;
+            try { manager.ConnectedDevices.Remove(c); } catch (Exception) { }
+            try { c.Close(); } catch (Exception) { }
+            LogLine("info", "Canon camera did not open, trying again: " + c.DeviceName);
+        }
     }
 
     static void OnConnected(ICameraDevice c)
@@ -310,7 +325,10 @@ static class Program
             {
                 string n = p.ProcessName;
                 if (n == "CameraControl") return "digiCamControl";
-                if (n.StartsWith("EOS Utility", StringComparison.OrdinalIgnoreCase)) return "EOS Utility";
+                // CHG-065: "EOS Utility 3", "EOSUtilityLauncher", ...
+                string k = n.Replace(" ", "").ToLowerInvariant();
+                if (k.StartsWith("eosutility")) return "EOS Utility";
+                if (k.StartsWith("eoswebcam")) return "EOS Webcam Utility";
                 if (n.StartsWith("NX Tether", StringComparison.OrdinalIgnoreCase)) return "NX Tether";
             }
         }
@@ -405,12 +423,14 @@ static class Program
                 focusedAt = DateTime.MinValue;
                 return;
             }
-            catch (DeviceException e)
+            catch (Exception e)
             {
                 c.IsBusy = false;
-                bool busy = e.ErrorCode == ErrorCodes.MTP_Device_Busy || e.ErrorCode == ErrorCodes.ERROR_BUSY;
+                var d = e as DeviceException;
+                bool busy = d != null && (d.ErrorCode == ErrorCodes.MTP_Device_Busy || d.ErrorCode == ErrorCodes.ERROR_BUSY);
                 if (busy && DateTime.UtcNow < until) { Thread.Sleep(100); continue; }
-                // some cameras refuse to shoot while live view runs; it starts again with the next frame
+                // some cameras refuse to shoot while live view runs; it starts again with the next frame.
+                // CHG-065: a Canon set to RAW+JPEG says so with a plain error ("not supported in live view")
                 if (liveOn && !triedWithoutLive)
                 {
                     triedWithoutLive = true;
