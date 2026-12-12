@@ -98,7 +98,14 @@ export interface BoothConfig {
   }
   /** MODE-3 details pending User — prints per session in event mode (M1-2 Q2) */
   /** DEC-036: doneSec = how long the finished print stays on the guest screen */
-  event: { printCopies: number; doneSec: number }
+  event: {
+    printCopies: number
+    doneSec: number
+    /** CHG-060: which screen the guests see: "" = the first one that is not the notebook's, "1024x600" = the one of that size */
+    guestScreen?: string
+    /** CHG-060: the guest screen is a touch screen: guests pick the frame, shoot, retake there too */
+    guestTouch?: boolean
+  }
   /**
    * mode "studio" (DEC-020): camera software saves JPEGs into inputDir; eventId = folder name of this event's data.
    * The three are only the first event: others are made on the screen and replace them at start (DEC-031).
@@ -234,6 +241,9 @@ export function validateConfig(c: BoothConfig): string[] {
 
   if (!Number.isInteger(c.event.printCopies) || c.event.printCopies < 1) errors.push('event.printCopies must be an integer >= 1')
   if (typeof c.event.doneSec !== 'number' || c.event.doneSec < 1) errors.push('event.doneSec must be a number >= 1')
+  if (c.event.guestScreen !== undefined && (typeof c.event.guestScreen !== 'string' || !/^(\d+x\d+)?$/.test(c.event.guestScreen)))
+    errors.push('event.guestScreen must be "" or a size like "1024x600"')
+  if (c.event.guestTouch !== undefined && typeof c.event.guestTouch !== 'boolean') errors.push('event.guestTouch must be true or false')
   // templates are loaded from paths.templatesDir (templates.ts); ids = folder names, unique by construction (DEC-012)
   return errors
 }

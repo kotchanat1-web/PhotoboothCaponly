@@ -14,7 +14,9 @@ import { CameraBar } from './CameraBar'
 window.booth.handleRpc('camera:grab', grabFrame)
 window.booth.handleRpc('camera:probe', probeWebcam)
 
-const isGuest = location.hash === '#guest'
+const isGuest = location.hash === '#guest' || location.hash === '#guest-touch'
+/** CHG-060: the guest screen is a touch screen — guests run their own round there (the notebook still can) */
+const guestTouch = location.hash === '#guest-touch'
 
 export function EventApp() {
   const [s, setS] = useState<Snapshot | null>(null)
@@ -95,11 +97,11 @@ function guestCaption(s: Snapshot): string {
     case 'Idle':
     case 'CheckDevices':
     case 'SelectTemplate':
-      return 'จัดท่าดูในจอได้เลย'
+      return guestTouch ? '' : 'จัดท่าดูในจอได้เลย'
     case 'Instruction':
-      return 'พร้อมแล้ว รอช่างภาพกดถ่าย'
+      return guestTouch ? '' : 'พร้อมแล้ว รอช่างภาพกดถ่าย'
     case 'Review':
-      return 'รูปนี้โอเคไหม'
+      return guestTouch ? '' : 'รูปนี้โอเคไหม'
     case 'RecoverCamera':
       return 'รอสักครู่'
     default:
@@ -111,8 +113,60 @@ function GuestScreen({ s }: { s: Snapshot }) {
   return (
     <div className="ev-guest">
       <CameraPane s={s} guest />
+      {guestTouch && <GuestTouch s={s} />}
     </div>
   )
+}
+
+/** CHG-060: big buttons over the live view for the guests themselves */
+function GuestTouch({ s }: { s: Snapshot }) {
+  const primary = primaryAction(s)
+  switch (s.state) {
+    case 'Idle':
+    case 'ShowQR':
+    case 'SelectTemplate':
+    case 'DeviceError':
+    case 'Error': {
+      const pick = (t: TemplateInfo) => send(s.state === 'SelectTemplate' ? { type: 'SELECT_TEMPLATE', id: t.id } : { type: 'START_WITH_TEMPLATE', id: t.id })
+      return (
+        <div className="gt-frames">
+          <div className="gt-title">{s.state === 'Error' || s.state === 'DeviceError' ? (s.error?.message ?? 'มีปัญหา เรียกเจ้าหน้าที่') : 'แตะเลือกกรอบ เพื่อเริ่มถ่าย'}</div>
+          <div className="gt-row">
+            {s.templates.map((t) => (
+              <button key={t.id} className="gt-frame" onClick={() => pick(t)}>
+                {t.previewUrl ? <img src={t.previewUrl} alt="" /> : <div className="ev-noimg" />}
+                <span>{t.shots} รูป</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )
+    }
+    case 'Instruction':
+      return (
+        <div className="gt-actions">
+          <button className="gt-cancel" onClick={() => send({ type: 'CANCEL_SESSION' })}>
+            ยกเลิก
+          </button>
+          <button className="gt-shoot" onClick={primary!.run}>
+            ถ่าย
+          </button>
+        </div>
+      )
+    case 'Review':
+      return (
+        <div className="gt-actions">
+          <button className="gt-retake" onClick={() => send({ type: 'RETAKE' })}>
+            ถ่ายใหม่
+          </button>
+          <button className="gt-ok" onClick={primary!.run}>
+            {primary!.label}
+          </button>
+        </div>
+      )
+    default:
+      return null
+  }
 }
 
 // ------------------------------------------------------------------------------------------------ notebook

@@ -453,10 +453,18 @@ async function motionOf(dir: string, s: { template: string; photos: string[]; ed
   })
 }
 
-/** DEC-036: full screen on the first screen that is not the notebook's own; null when there is none */
+/**
+ * DEC-036: full screen on the first screen that is not the notebook's own; null when there is none.
+ * CHG-060: event.guestScreen "1024x600" = the screen of that size (Windows' own scaling not counted), when it is there.
+ */
 function openGuestWindow(): BrowserWindow | null {
   const primary = screen.getPrimaryDisplay()
-  const other = screen.getAllDisplays().find((d) => d.id !== primary.id)
+  const others = screen.getAllDisplays().filter((d) => d.id !== primary.id)
+  const want = config.event.guestScreen ?? ''
+  const sized = (d: Electron.Display) => `${Math.round(d.size.width * d.scaleFactor)}x${Math.round(d.size.height * d.scaleFactor)}`
+  const match = want ? others.find((d) => sized(d) === want || `${d.size.width}x${d.size.height}` === want) : undefined
+  if (want && !match) logger.log('warn', 'event.guest_screen_missing', { want, found: others.map(sized) })
+  const other = match ?? others[0]
   if (!other) return null
   const w = new BrowserWindow({
     x: other.bounds.x,
@@ -943,7 +951,7 @@ async function main(): Promise<void> {
   })
 
   await load()
-  if (guest) await loadInto(guest, 'guest')
+  if (guest) await loadInto(guest, config.event.guestTouch ? 'guest-touch' : 'guest')
   if (cameraProgram) {
     cameraProgram.start()
     app.on('before-quit', () => cameraProgram.stop())
