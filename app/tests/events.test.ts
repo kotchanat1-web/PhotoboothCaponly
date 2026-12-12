@@ -106,6 +106,6 @@ describe('events (DEC-031)', () => {
 
   it('local.json needs a camera folder only with another camera program', () => {
     expect(validateConfig(defaultConfig({ mode: 'studio' }))).toEqual([])
-    expect(validateConfig(defaultConfig({ mode: 'studio', studio: { digicamExe: '' } })).join()).toContain('inputDir')
+    expect(validateConfig(defaultConfig({ mode: 'studio', studio: { camera: 'digicam', digicamExe: '' } })).join()).toContain('inputDir')
   })
 })

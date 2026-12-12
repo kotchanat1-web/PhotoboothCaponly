@@ -312,7 +312,7 @@ describe('program closes or the power goes out', () => {
 
 describe('config', () => {
   it('studio needs an input folder and a safe event id', () => {
-    expect(validateConfig(defaultConfig({ mode: 'studio', studio: { digicamExe: '' } }))).toEqual(['studio.inputDir must be the folder where the camera software saves photos'])
+    expect(validateConfig(defaultConfig({ mode: 'studio', studio: { camera: 'digicam', digicamExe: '' } }))).toEqual(['studio.inputDir must be the folder where the camera software saves photos'])
     expect(validateConfig(defaultConfig({ mode: 'studio', studio: { inputDir: 'D:/cam' } }))).toEqual([])
     expect(validateConfig(defaultConfig({ mode: 'studio', studio: { inputDir: 'D:/cam', eventId: '../x' } }))).toHaveLength(1)
   })

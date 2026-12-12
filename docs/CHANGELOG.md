@@ -2,6 +2,23 @@
 
 > รายการใหม่อยู่บนสุด (RULES หัวข้อ 11)
 
+### CHG-063 | 2026-12-12 | ตัวติดตั้งไม่แนบ digiCamControl — 0.24.2
+- คำขอ: "ไม่เอาแล้วมั่นใจว่าระบบเราใช้งานได้ ลองเทสดูว่าใช้ได้จริงมั้ย"
+- อ้างอิง: DEC-060 (แทนส่วนหนึ่งของ DEC-025), DEC-027
+- แก้:
+  - `installer/installer.nsh`: เอาขั้นลง digiCamControl ออก
+  - `installer/THIRD-PARTY.txt`: เอาประกาศว่าตัวติดตั้งมี digiCamControl ออก (ประกาศของไลบรารีใน `resources\camera` ยังอยู่)
+  - `config/default.json`: `studio.camera` = `builtin`; tests 2 ข้อที่ถือว่า studio ใช้ digiCamControl ระบุ `camera: 'digicam'` เอง
+  - เวอร์ชัน 0.24.2; ตัวติดตั้ง 192 MB (เดิม 282 MB)
+- ทดสอบ:
+  - typecheck ผ่าน; tests 378 ผ่าน (motion test ช้าเมื่อเครื่องทำงานหนัก รันเดี่ยวผ่าน)
+  - ตรวจ IL ของไลบรารีกล้องทุกชนิด (246 types): ส่วนที่อ้างไฟล์ที่ไม่มีใน `resources\camera` มีแค่ WebCameraDevice, SonyWifiCamera, GoPro*, YiCamera, OscCamera, PanonoCamera
+  - ไฟล์ native: EDSDK.dll/EdsImage.dll ใช้แค่ DLL ของ Windows; PhotoboothCamera.exe ใช้ .NET Framework 4 (มากับ Windows 10/11)
+  - โปรแกรมกล้องที่กำลังทำงาน: โหลด EDSDK จากโฟลเดอร์ของเราเอง, โหลดไฟล์จาก digiCamControl 0 ไฟล์; digiCamControl ไม่อยู่ใน PATH
+  - Nikon D7100 ถ่ายครบรอบด้วยโปรแกรมกล้องตัวเดียวกันนี้แล้ว (CHG-034, ทดสอบโหมดตู้ 2026-12-12)
+- ⏳ ยังไม่ได้ทดสอบ: Canon กับกล้องจริง, ลงตัวติดตั้งบนเครื่องที่ไม่เคยมี digiCamControl (รอผลจากเครื่องร้าน)
+- อนุมัติโดย: User
+
 ### CHG-062 | 2026-12-12 | หนังสือพิมพ์: ถ่ายและดูรูปบนหน้าหนังสือพิมพ์ที่เลือก + จัดจอแนวตั้ง 24 นิ้ว — 0.24.1
 - คำขอ: หลังถ่ายไม่ต้องเป็นไลฟ์วิวเต็มจอ ให้เห็นรูปในกรอบที่เลือกเลย แล้วต่อด้วยหน้ากระดาษค่อย ๆ เลื่อนลงขณะพิมพ์; จอเป็นจอแนวตั้ง 24 นิ้ว
 - อ้างอิง: DEC-059
