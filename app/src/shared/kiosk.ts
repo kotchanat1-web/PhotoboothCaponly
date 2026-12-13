@@ -51,4 +51,6 @@ export interface KioskSettings {
     cabinetLight: number
     everyRounds: number
   }
+  /** DEC-062: the booth window, changed at once */
+  screen: { fullscreen: boolean; alwaysOnTop: boolean }
 }

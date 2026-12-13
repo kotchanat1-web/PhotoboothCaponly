@@ -149,6 +149,7 @@ const todayTh = () => new Date().toLocaleDateString('th-TH', { weekday: 'long', 
 
 function Masthead({ s }: { s: Snapshot }) {
   const one = s.prices['1']
+  const name = s.boothName || t.npMasthead
   return (
     <header className="np-mast">
       <div className="np-mast-line">
@@ -156,7 +157,9 @@ function Masthead({ s }: { s: Snapshot }) {
         <span>{t.npEdition}</span>
         <span>{one !== undefined ? `${t.npPrice} ${formatMoney(one, s.currency)}` : ''}</span>
       </div>
-      <div className="np-mast-name">{s.boothName || t.npMasthead}</div>
+      <div className="np-mast-name" style={{ ['--len' as string]: name.length }}>
+        {name}
+      </div>
       <div className="np-mast-sub">{t.npTagline}</div>
     </header>
   )

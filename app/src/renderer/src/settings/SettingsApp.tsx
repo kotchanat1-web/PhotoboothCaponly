@@ -178,6 +178,20 @@ function General({ s, change }: { s: KioskSettings; change: (s: KioskSettings) =
         <p className="se-hint">กดบันทึกแล้วใช้ได้ทันทีตั้งแต่รอบถัดไป ไม่ต้องเริ่มโปรแกรมใหม่</p>
       </fieldset>
       <fieldset>
+        <legend>หน้าจอ</legend>
+        <label className="se-field">
+          <span>เต็มจอ (Full screen)</span>
+          <input type="checkbox" checked={s.screen.fullscreen} onChange={(e) => change({ ...s, screen: { ...s.screen, fullscreen: e.target.checked } })} />
+          <em>หน้าตู้เต็มจอ ไม่มีแถบหน้าต่าง</em>
+        </label>
+        <label className="se-field">
+          <span>อยู่ข้างหน้าเสมอ</span>
+          <input type="checkbox" checked={s.screen.alwaysOnTop} onChange={(e) => change({ ...s, screen: { ...s.screen, alwaysOnTop: e.target.checked } })} />
+          <em>หน้าตู้อยู่หน้าโปรแกรมอื่นตลอด</em>
+        </label>
+        <p className="se-hint">กดบันทึกแล้วเปลี่ยนทันที</p>
+      </fieldset>
+      <fieldset>
         <legend>ชำระเงิน</legend>
         <Num label="QR หมดอายุใน" unit="วินาที" min={30} max={900} value={s.qrExpirySec} onChange={(n) => change({ ...s, qrExpirySec: n })} />
       </fieldset>

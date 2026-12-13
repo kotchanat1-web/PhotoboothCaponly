@@ -56,7 +56,9 @@ export function App() {
   if (s.mode === 'newspaper') {
     return (
       <div className="app theme-np" data-state={s.state} onPointerDown={() => send({ type: 'ACTIVITY' })}>
-        <NewspaperShell s={s}>{render(s)}</NewspaperShell>
+        <div className="np-frame">
+          <NewspaperShell s={s}>{render(s)}</NewspaperShell>
+        </div>
       </div>
     )
   }

@@ -631,6 +631,7 @@ async function main(): Promise<void> {
     height: config.window.height,
     fullscreen: config.window.fullscreen,
     kiosk: config.window.kiosk, // UI-1
+    alwaysOnTop: config.window.alwaysOnTop === true, // DEC-062
     backgroundColor: '#111111',
     autoHideMenuBar: true,
     webPreferences: {
@@ -1047,6 +1048,7 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
       backgroundColor: '#f4f1ea',
       webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: false }
     })
+    settingsWin.setAlwaysOnTop(true, 'screen-saver') // DEC-062: above a booth window that is always in front
     settingsWin.on('closed', () => (settingsWin = null))
     void loadInto(settingsWin, `settings/${tab}`)
   }
@@ -1106,7 +1108,8 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
         printerPower: c.relay.channels.printerPower,
         cabinetLight: c.relay.channels.cabinetLight,
         everyRounds: c.camera.powerCycle.everyRounds
-      }
+      },
+      screen: { fullscreen: c.window.fullscreen, alwaysOnTop: c.window.alwaysOnTop === true }
     }
   })
   ipcMain.handle('settings:save', (_e, s: KioskSettings): string | null => {
@@ -1135,6 +1138,7 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
         beauty: { slim: n(s.edit.slim), eyes: n(s.edit.eyes), makeup: n(s.edit.makeup), tone: n(s.edit.tone) }
       },
       camera: { powerCycle: { everyRounds: n(ch.everyRounds) } },
+      window: { fullscreen: s.screen.fullscreen === true, alwaysOnTop: s.screen.alwaysOnTop === true },
       relay: {
         driver: ch.driver,
         serial: { port: String(ch.port) },
@@ -1151,6 +1155,13 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
     config.edit.beauty = { slim: n(s.edit.slim), eyes: n(s.edit.eyes), makeup: n(s.edit.makeup), tone: n(s.edit.tone) }
     editor.setBeauty(config.edit.beauty)
     machine.eventEditChanged()
+    // DEC-062: full screen and always in front change at once
+    config.window.fullscreen = s.screen.fullscreen === true
+    config.window.alwaysOnTop = s.screen.alwaysOnTop === true
+    if (!win.isDestroyed()) {
+      win.setAlwaysOnTop(config.window.alwaysOnTop, 'screen-saver')
+      win.setFullScreen(config.window.fullscreen)
+    }
     return null
   })
   ipcMain.handle('settings:restart', () => {

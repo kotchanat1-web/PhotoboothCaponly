@@ -5,7 +5,8 @@ import type { BoothMode } from '../shared/types'
 export interface BoothConfig {
   mode: BoothMode
   boothName: string
-  window: { fullscreen: boolean; kiosk: boolean; width: number; height: number }
+  /** DEC-062: alwaysOnTop = the booth window stays in front of every other window */
+  window: { fullscreen: boolean; alwaysOnTop: boolean; kiosk: boolean; width: number; height: number }
   prices: Record<string, number>
   /**
    * DEC-045: free coupon codes of this booth, set in local.json (never in git: the repo is public), e.g.
