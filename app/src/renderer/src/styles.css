@@ -331,3 +331,12 @@ button.secondary { background: #444; border: 2px solid #fff; }
 .theme-np .coupon-code { min-width: 40cqw; }
 .np-mast-name { white-space: nowrap; font-size: clamp(3.4vh, calc(150cqw / var(--len, 10)), 6.4vh); }
 .theme-np .np-actions .big { padding: 1.6vh 3cqw; }
+
+/* CHG-068: the photo slot while the camera sends the photo: white after the flash, then the photo fades in */
+.np-develop { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #f6f1e4; color: #5a5245;
+  font-family: var(--np-serif, Georgia, serif); font-style: italic; font-size: 2.2vh; text-align: center; animation: np-develop-in 0.35s ease-out; }
+.np-develop span { animation: np-develop-pulse 1.2s ease-in-out infinite; }
+@keyframes np-develop-in { from { background: #fff; } }
+@keyframes np-develop-pulse { 50% { opacity: 0.35; } }
+.np-slot .np-shot { position: absolute; inset: 0; opacity: 0; transition: opacity 0.6s ease-out; }
+.np-slot .np-shot.ready { opacity: 1; }

@@ -42,13 +42,21 @@ function MirrorSlot({ mirror }: { mirror: boolean }) {
  * The page with the live view in its photo places; `photos[i]` = a photo already taken for place i, shown there
  * instead (the customer sees the page as it will be printed). The camera is read in the first place still open.
  */
-export function LivePage({ s, tp, photos = [] }: { s: Snapshot; tp: TemplateInfo; photos?: (string | null | undefined)[] }) {
+export function LivePage({ s, tp, photos = [], developing = -1 }: { s: Snapshot; tp: TemplateInfo; photos?: (string | null | undefined)[]; developing?: number }) {
   const live = (tp.slots ?? []).findIndex((_, i) => !photos[i])
   return (
     <div className={`np-page ${tp.mono ? 'np-mono' : ''}`}>
       {(tp.slots ?? []).map((slot, i) => (
         <div key={`${tp.id}-${i}`} className={`np-slot ${i === live ? 'np-slot-first' : ''}`} style={slotStyle(slot)}>
-          {photos[i] ? <img className="np-shot" src={photos[i]!} alt="" /> : i === live ? <LiveView cfg={s.liveView} /> : <MirrorSlot mirror={s.liveView.mirror} />}
+          {photos[i] ? null : i === live ? <LiveView cfg={s.liveView} /> : <MirrorSlot mirror={s.liveView.mirror} />}
+          {/* CHG-068: from the shutter until the photo is here (about 2 s on a DSLR) the live view stands still,
+              small and stretched: cover it, and let the photo fade in over it */}
+          {i === developing && (
+            <div className="np-develop">
+              <span>{t.developing}</span>
+            </div>
+          )}
+          {photos[i] && <img className="np-shot" src={photos[i]!} alt="" onLoad={(e) => e.currentTarget.classList.add('ready')} />}
         </div>
       ))}
       {tp.previewUrl ? <img className="np-paper" src={tp.previewUrl} alt="" /> : <div className="np-paper slot">{tp.name}</div>}
@@ -73,7 +81,7 @@ export function NewspaperCapture({ s }: { s: Snapshot }) {
         )}
       </div>
       <div className="np-stage">
-        <LivePage s={s} tp={tp} photos={photos} />
+        <LivePage s={s} tp={tp} photos={photos} developing={s.state === 'Shooting' || s.state === 'Review' ? sv.shotIndex - 1 : -1} />
         {s.state === 'Countdown' && <div className="countdown">{r}</div>}
         {s.state === 'Shooting' && <div className="flash" />}
       </div>
