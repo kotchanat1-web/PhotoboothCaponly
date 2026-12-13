@@ -9,7 +9,7 @@ import { ConfirmCancel, CreatingCharge, EnterCoupon, SelectPayment, SelectQty, W
 import { CheckDevices, Composing, DeviceError, ErrorScreen, Idle, Printing, RecoverCamera, ShowQR } from './screens/Status'
 import { SelectFilter } from './screens/Filter'
 import { SelectTemplate } from './screens/Template'
-import { NewspaperCapture, PrintingNewspaper, SelectNewspaper } from './screens/Newspaper'
+import { NewspaperCapture, NewspaperShell, PrintingNewspaper, SelectNewspaper } from './screens/Newspaper'
 
 window.booth.handleRpc('camera:grab', grabFrame)
 window.booth.handleRpc('camera:probe', probeWebcam)
@@ -52,6 +52,14 @@ export function App() {
   }, [])
 
   if (!s) return null
+  // DEC-061: the newspaper booth has its own look; the kiosk's pictures are 16:9 for the kiosk's screens
+  if (s.mode === 'newspaper') {
+    return (
+      <div className="app theme-np" data-state={s.state} onPointerDown={() => send({ type: 'ACTIVITY' })}>
+        <NewspaperShell s={s}>{render(s)}</NewspaperShell>
+      </div>
+    )
+  }
   const themed = g !== null && Object.values(g).some((x) => x !== null)
 
   return (

@@ -121,7 +121,7 @@ export class BoothMachine {
       devPayment: d.payment.id === 'mock',
       couponEnabled: Object.keys(c.coupons ?? {}).length > 0,
       couponError: null,
-      ...(c.mode === 'newspaper' ? { slideSec: c.newspaper.slideSec } : {})
+      ...(c.mode === 'newspaper' ? { slideSec: c.newspaper.slideSec, boothName: c.boothName } : {})
     }
     d.payment.onPaid((chargeId) => this.onPaid(chargeId))
   }

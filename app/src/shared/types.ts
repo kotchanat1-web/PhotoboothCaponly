@@ -116,6 +116,8 @@ export interface Snapshot {
   couponError: string | null
   /** DEC-058: seconds the printed newspaper page takes to slide off the screen */
   slideSec?: number
+  /** DEC-061: the booth's name (config boothName), the newspaper booth's masthead */
+  boothName?: string
 }
 
 export type UiEvent =

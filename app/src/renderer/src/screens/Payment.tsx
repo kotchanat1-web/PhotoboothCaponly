@@ -29,14 +29,15 @@ export function SelectQty({ s }: { s: Snapshot }) {
   const qtys = Object.keys(s.prices)
     .map(Number)
     .sort((a, b) => a - b)
+  const np = s.mode === 'newspaper'
   return (
     <div className="screen">
-      <h1>{t.chooseQty}</h1>
+      <h1>{np ? t.npChooseQty : t.chooseQty}</h1>
       <div className="row wrap">
         {qtys.map((q) => (
           <button key={q} className="card" onClick={() => send({ type: 'SELECT_QTY', qty: q })}>
             <div className="qty">
-              {q} {t.sheets}
+              {q} {np ? t.npSheets : t.sheets}
             </div>
             <div className="price">{formatMoney(s.prices[String(q)]!, s.currency)}</div>
           </button>
@@ -82,8 +83,8 @@ export function WaitPayment({ s }: { s: Snapshot }) {
     <div className="screen">
       <h1>{t.scanToPay}</h1>
       <div className="price big-price">{formatMoney(p.amount, p.currency)}</div>
-      <div>
-        {p.qty} {t.sheets}
+      <div className="pay-qty">
+        {p.qty} {s.mode === 'newspaper' ? `${t.npSheets} · A3` : t.sheets}
       </div>
       <QrBox s={s} />
       <div className="timeout">

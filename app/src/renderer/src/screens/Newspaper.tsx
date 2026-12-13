@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
+import qrcode from 'qrcode-generator'
 import type { Snapshot, TemplateInfo } from '../../../shared/types'
 import { LiveView } from '../liveview'
 import { t } from '../strings'
-import { send, TimeoutBadge, useRemaining } from './common'
+import { formatMoney, send, TimeoutBadge, useRemaining } from './common'
 
 // DEC-058: the newspaper booth. The customer picks a page while the live view already sits in its photo places,
 // and after the photos the printed page slides slowly down off the screen while the printer prints it.
@@ -134,6 +135,125 @@ export function PrintingNewspaper({ s }: { s: Snapshot }) {
         <h2>{t.newspaperPickup}</h2>
       </div>
       {sv?.printUrl && <img className="np-out" src={sv.printUrl} alt="" style={{ animationDuration: `${s.slideSec ?? 20}s` }} />}
+    </div>
+  )
+}
+
+// DEC-061: the newspaper booth's own look. The screens that are not the page itself (start, pay, done, errors)
+// are printed on newsprint under a masthead; the page screens sit on a dark desk so the page stands out.
+
+/** states where the chosen page fills the screen: no masthead there */
+const PAGE_STATES = new Set(['SelectTemplate', 'Countdown', 'Shooting', 'Review', 'Print'])
+
+const todayTh = () => new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+
+function Masthead({ s }: { s: Snapshot }) {
+  const one = s.prices['1']
+  return (
+    <header className="np-mast">
+      <div className="np-mast-line">
+        <span>{todayTh()}</span>
+        <span>{t.npEdition}</span>
+        <span>{one !== undefined ? `${t.npPrice} ${formatMoney(one, s.currency)}` : ''}</span>
+      </div>
+      <div className="np-mast-name">{s.boothName || t.npMasthead}</div>
+      <div className="np-mast-sub">{t.npTagline}</div>
+    </header>
+  )
+}
+
+/** every newspaper-mode screen goes through here; `children` is the screen the kiosk would show */
+export function NewspaperShell({ s, children }: { s: Snapshot; children: ReactNode }) {
+  if (PAGE_STATES.has(s.state)) return <>{children}</>
+  const body = s.state === 'Idle' ? <NewspaperIdle s={s} /> : s.state === 'ShowQR' ? <NewspaperDone s={s} /> : s.state === 'Compose' ? <NewspaperComposing /> : children
+  return (
+    <div className="np-sheet">
+      <Masthead s={s} />
+      <div className="np-body">{body}</div>
+    </div>
+  )
+}
+
+/** the start screen: a front page that invites the customer in */
+function NewspaperIdle({ s }: { s: Snapshot }) {
+  const samples = s.templates.filter((x) => x.previewUrl).slice(0, 3)
+  const one = s.prices['1']
+  return (
+    <div className="np-front" onClick={() => send({ type: 'TOUCH' })}>
+      <div className="np-ticker">
+        <b>{t.npBreaking}</b>
+        <div className="np-ticker-run">
+          <span>{t.npTicker}</span>
+          <span>{t.npTicker}</span>
+        </div>
+      </div>
+      <h1 className="np-headline">{t.npHeadline}</h1>
+      <p className="np-deck">{t.npDeck}</p>
+      <div className="np-fan">
+        {samples.map((tp, i) => (
+          <img key={tp.id} src={tp.previewUrl!} alt="" style={{ ['--i' as string]: i - (samples.length - 1) / 2 }} />
+        ))}
+      </div>
+      <div className="np-steps">
+        {t.npSteps.map(([head, text], i) => (
+          <article key={i}>
+            <h3>
+              <span>{i + 1}</span> {head}
+            </h3>
+            <p>{text}</p>
+          </article>
+        ))}
+      </div>
+      <div className="np-cta">
+        <span>{t.touchToStart}</span>
+        {one !== undefined && <small>A3 · {formatMoney(one, s.currency)}</small>}
+      </div>
+    </div>
+  )
+}
+
+function NewspaperComposing() {
+  return (
+    <div className="screen np-composing">
+      <h1>{t.npComposing}</h1>
+      <div className="np-press" />
+      <h2>{t.pleaseWait}</h2>
+    </div>
+  )
+}
+
+function qrImage(link: string): string {
+  const qr = qrcode(0, 'M')
+  qr.addData(link)
+  qr.make()
+  return `data:image/svg+xml;utf8,${encodeURIComponent(qr.createSvgTag(4, 4))}`
+}
+
+/** done: the printed page, and the QR as a coupon to cut out */
+function NewspaperDone({ s }: { s: Snapshot }) {
+  const sv = s.session
+  return (
+    <div className="screen np-done">
+      <h1 className="np-headline">{t.npDone}</h1>
+      <div className="np-done-row">
+        {sv?.printUrl && <img className="np-done-page" src={sv.printUrl} alt="" />}
+        <div className="np-done-side">
+          {sv?.shareLink && (
+            <div className="np-coupon">
+              <div className="np-coupon-head">✂ {t.npCoupon}</div>
+              <img className="np-coupon-qr" src={qrImage(sv.shareLink)} alt={t.scanToDownload} />
+              <p>{t.scanToDownload}</p>
+            </div>
+          )}
+          <div className="np-done-act">
+            <h2>{t.newspaperPickup}</h2>
+            <button className="big" onClick={() => send({ type: 'FINISH' })}>
+              {t.finish}
+            </button>
+          </div>
+        </div>
+      </div>
+      <TimeoutBadge deadline={s.deadline} />
     </div>
   )
 }
