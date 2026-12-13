@@ -6,6 +6,7 @@ import { createCanvas } from '@napi-rs/canvas'
 import { afterAll, describe, expect, it } from 'vitest'
 import { boomerang, decode, makeMotion } from '../src/main/motion'
 import type { PhotoElement } from '../src/main/templates'
+import { loadLayouts, onDay } from '../src/main/newspaper'
 import { fakeTemplate } from './helpers'
 
 // Runs the real ffmpeg when this PC has one on PATH (the booth PC does); skipped elsewhere.
@@ -41,7 +42,7 @@ describe.runIf(hasFfmpeg)('DEC-035: moving pictures from the countdown clips', (
     const frames = await decode(FFMPEG, clip('long.webm', 5), 120, 200)
     expect(frames.length).toBe(36) // 2.4 s × 15 fps
     expect(frames[0]!.length).toBe(120 * 200 * 4)
-  })
+  }, 30_000) // making the test clip with ffmpeg can take over 5 s while every test runs at once
 
   it('makes the frame video and the short loop; a slot without a clip shows its photo', async () => {
     const slots: PhotoElement[] = [
@@ -59,6 +60,18 @@ describe.runIf(hasFfmpeg)('DEC-035: moving pictures from the countdown clips', (
     expect(probe(join(root, files[1]!.file))).toMatchObject({ w: 720, h: 1080 })
     for (const f of files) expect(existsSync(join(root, f.poster))).toBe(true)
   }, 60_000)
+
+  it('CHG-069: a newspaper page moves too, keeping the whole 5 s before the shot', async () => {
+    const t = loadLayouts([join(__dirname, '..', 'newspapers')], ['daily-moment']).templates[0]!
+    const still = join(root, 'still.jpg')
+    writeFileSync(still, await createCanvas(300, 450).encode('jpeg', 80))
+    const files = await makeMotion({ ffmpeg: FFMPEG, template: onDay(t, new Date(2026, 11, 13)), clips: [clip('np.webm', 6)], stills: [still], dir: root, base: 's3', clipSec: 5, videoHeight: 1920 })
+    expect(files.map((f) => f.kind)).toEqual(['video', 'gif'])
+    const video = probe(join(root, files[0]!.file))
+    expect(video.h).toBe(1920)
+    expect(video.w % 2).toBe(0)
+    expect(video.frames).toBe(148) // 75 forward + 73 back
+  }, 120_000)
 
   it('no clips → nothing to make', async () => {
     const t = fakeTemplate('one', 1)

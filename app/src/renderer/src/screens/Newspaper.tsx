@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import qrcode from 'qrcode-generator'
 import type { Snapshot, TemplateInfo } from '../../../shared/types'
 import { LiveView } from '../liveview'
+import { useCountdownClip } from './Capture'
 import { t } from '../strings'
 import { formatMoney, send, TimeoutBadge, useRemaining } from './common'
 
@@ -69,6 +70,7 @@ export function NewspaperCapture({ s }: { s: Snapshot }) {
   const sv = s.session!
   const r = useRemaining(s.deadline)
   const tp = s.templates.find((x) => x.id === sv.templateId) ?? s.templates[0]!
+  useCountdownClip(s) // CHG-069: the countdown is recorded for the moving page
   // places before this shot show their photos; this one shows its photo once taken (Review)
   const photos = (tp.slots ?? []).map((_, i) => (i < sv.shotIndex - 1 || (i === sv.shotIndex - 1 && s.state === 'Review') ? sv.captures[i] : null))
   return (

@@ -32,6 +32,10 @@ export interface MotionInput {
   dir: string
   /** file name start, e.g. the session id */
   base: string
+  /** CHG-069: seconds kept from the end of each clip (default CLIP_SEC; the newspaper booth keeps its 5 s) */
+  clipSec?: number
+  /** CHG-069: height of the frame video (default VIDEO_HEIGHT) */
+  videoHeight?: number
 }
 
 export const FPS = 15
@@ -54,14 +58,14 @@ export async function makeMotion(m: MotionInput): Promise<MotionFile[]> {
 
 /** The print frame, every slot moving. */
 async function frameVideo(m: MotionInput, clips: (string | null)[]): Promise<MotionFile> {
-  const s = VIDEO_HEIGHT / m.template.height
+  const s = (m.videoHeight ?? VIDEO_HEIGHT) / m.template.height
   const t = scaled(m.template, s)
   const slots: Canvas[][] = []
   for (const [i, slot] of t.photos.entries()) {
     const w = Math.ceil(slot.w)
     const h = Math.ceil(slot.h)
     const clip = clips[i]
-    let frames: (Buffer | Canvas)[] = clip ? await decode(m.ffmpeg, clip, w, h).catch(() => []) : []
+    let frames: (Buffer | Canvas)[] = clip ? await decode(m.ffmpeg, clip, w, h, m.clipSec).catch(() => []) : []
     if (!frames.length) frames = [await still(m.stills[i]!, w, h)]
     slots.push(await coloured(frames, w, h, m.look))
   }
@@ -80,7 +84,7 @@ async function frameVideo(m: MotionInput, clips: (string | null)[]): Promise<Mot
 
 /** One shot full screen. */
 async function loopOf(m: MotionInput, clip: string): Promise<MotionFile> {
-  const frames = await coloured(await decode(m.ffmpeg, clip, GIF_W, GIF_H), GIF_W, GIF_H, m.look)
+  const frames = await coloured(await decode(m.ffmpeg, clip, GIF_W, GIF_H, m.clipSec), GIF_W, GIF_H, m.look)
   const file = `${m.base}-gif.mp4`
   const poster = `${m.base}-gif.jpg`
   await encode(m.ffmpeg, join(m.dir, file), GIF_W, GIF_H, boomerang(frames.length), async (i) => {
@@ -99,7 +103,14 @@ export function boomerang(n: number): number[] {
 function scaled(t: TemplateDef, s: number): TemplateDef {
   const even = (v: number) => Math.max(2, Math.round((v * s) / 2) * 2)
   const box = <T extends { x: number; y: number; w: number; h: number }>(e: T): T => ({ ...e, x: e.x * s, y: e.y * s, w: e.w * s, h: e.h * s })
-  return { ...t, width: even(t.width), height: even(t.height), photos: t.photos.map(box), elements: t.elements.map(box) }
+  // CHG-069: a newspaper page's words and lines get smaller with it
+  const elements = t.elements.map((e) => {
+    const b = box(e)
+    if (b.kind === 'text') return { ...b, size: b.size * s, gap: b.gap * s, letterSpacing: b.letterSpacing * s }
+    if (b.kind === 'rect') return { ...b, lineWidth: b.lineWidth * s }
+    return b
+  })
+  return { ...t, width: even(t.width), height: even(t.height), photos: t.photos.map(box), elements }
 }
 
 async function still(path: string, w: number, h: number): Promise<Canvas> {
@@ -136,8 +147,8 @@ async function coloured(frames: (Canvas | Buffer)[], w: number, h: number, look?
 }
 
 /** The last CLIP_SEC of a clip as RGBA frames of exactly w×h (cover crop). */
-export async function decode(ffmpeg: string, clip: string, w: number, h: number): Promise<Buffer[]> {
-  const keep = Math.round(CLIP_SEC * FPS)
+export async function decode(ffmpeg: string, clip: string, w: number, h: number, sec = CLIP_SEC): Promise<Buffer[]> {
+  const keep = Math.round(sec * FPS)
   const size = w * h * 4
   const frames: Buffer[] = []
   let pending: Buffer = Buffer.alloc(0)

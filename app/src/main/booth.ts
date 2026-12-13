@@ -190,8 +190,8 @@ function createPayment(): PaymentProvider {
   })
 }
 
-/** DEC-035/037: moving pictures are for the kiosk only; an event gives photos only */
-const motionOn = config.motion.enabled && config.mode === 'kiosk'
+/** DEC-035/037: moving pictures are for the kiosk (and, CHG-069, the newspaper booth); an event gives photos only */
+const motionOn = config.motion.enabled && (config.mode === 'kiosk' || config.mode === 'newspaper')
 
 /** DEC-034/036: the booth's gallery pages; in event mode every round goes on the event's one page */
 const boothShare = new BoothShare({
@@ -447,13 +447,19 @@ function ffmpegExe(): string {
   return existsSync(shipped) ? shipped : 'ffmpeg'
 }
 
+/** CHG-069: what the newspaper booth keeps of each countdown */
+const NEWSPAPER_CLIP_SEC = 5
+
 /** DEC-035: the countdown clips (clips/NN.webm, written by booth:clip) → frame video + short loop */
 async function motionOf(dir: string, s: { template: string; photos: string[]; edit: { look: string } }) {
   const t = loaded.templates.find((x) => x.id === s.template)
   if (!t) return []
+  const a3 = t.size === 'a3'
   return makeMotion({
     ffmpeg: ffmpegExe(),
-    template: t,
+    // CHG-069: the newspaper page moves too, with the day's date; its clip is the whole 5 s before the shot
+    template: a3 ? onDay(t, new Date()) : t,
+    ...(a3 ? { clipSec: NEWSPAPER_CLIP_SEC, videoHeight: 1920 } : {}),
     clips: t.photos.map((_, i) => join(dir, 'clips', `${String(i + 1).padStart(2, '0')}.webm`)),
     stills: t.photos.map((_, i) => join(dir, 'captures', s.photos[i] ?? '')),
     look: editor.look(s.edit.look),
