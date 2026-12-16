@@ -140,6 +140,16 @@ function General({ s, change }: { s: KioskSettings; change: (s: KioskSettings) =
       <fieldset>
         <legend>กล้อง</legend>
         <LiveCamera />
+        <label className="se-field">
+          <span>การวางกล้อง</span>
+          <select value={s.cameraRotation} onChange={(e) => change({ ...s, cameraRotation: Number(e.target.value) as 0 | 90 | 180 | 270 })}>
+            <option value={0}>แนวนอน (ปกติ)</option>
+            <option value={270}>แนวตั้ง (หมุนภาพไปทางซ้าย)</option>
+            <option value={90}>แนวตั้ง (หมุนภาพไปทางขวา)</option>
+            <option value={180}>กลับหัว</option>
+          </select>
+          <em>กล้องตั้งแนวตั้ง: เลือกแบบที่ภาพกล้อง (Preview) ตั้งตรง แล้วกดบันทึก</em>
+        </label>
         <Num label="นับถอยหลัง" unit="วินาที" min={1} max={30} value={s.countdownSec} onChange={(n) => change({ ...s, countdownSec: n })} />
         <Num label="ดูรูป (Preview)" unit="วินาที" min={1} max={60} value={s.reviewSec} onChange={(n) => change({ ...s, reviewSec: n })} />
         <Num label="ถ่ายใหม่ได้ (Retake)" unit="ครั้งต่อรูป" min={0} max={10} value={s.maxRetakes} onChange={(n) => change({ ...s, maxRetakes: n })} />
@@ -369,7 +379,11 @@ function Printer() {
           value={p.name ?? ''}
           onChange={(e) => {
             setError(null)
-            void api().choosePrinter(e.target.value || null).then(setP)
+            setBusy('choose')
+            void api()
+              .choosePrinter(e.target.value || null)
+              .then(setP)
+              .finally(() => setBusy(null))
           }}
         >
           <option value="">ยังไม่เลือก</option>
@@ -386,8 +400,13 @@ function Printer() {
             <div key={size} className="se-paper">
               <strong>{size === '4x6' ? 'รูป 4×6' : size === '2x6' ? 'รูป 2×6 (ตัดครึ่งแผ่น)' : 'หนังสือพิมพ์ A3 (ไม่มีขอบ)'}</strong>
               <span className={f?.ok ? '' : 'se-warn'}>{!f ? 'ยังไม่ได้ตั้งกระดาษ' : f.ok ? `กระดาษ ${f.paper}` : `กระดาษ ${f.paper} ไม่ใช่ ${want}`}</span>
+              {size !== 'a3' && (
+                <button disabled={busy !== null} onClick={() => void act(`auto${size}`, api().autoPrinter(size))}>
+                  {busy === `auto${size}` ? 'กำลังตั้ง' : size === '2x6' ? 'ตั้งอัตโนมัติ (ตัดครึ่ง)' : 'ตั้งอัตโนมัติ'}
+                </button>
+              )}
               <button disabled={busy !== null} onClick={() => void act(`setup${size}`, api().setupPrinter(size))}>
-                {busy === `setup${size}` ? 'เปิดหน้าตั้งค่าอยู่' : 'ตั้งค่า'}
+                {busy === `setup${size}` ? 'เปิดหน้าตั้งค่าอยู่' : size === 'a3' ? 'ตั้งค่า' : 'ตั้งเองในไดรเวอร์'}
               </button>
               <button disabled={busy !== null} onClick={() => void act(`test${size}`, api().testPrint(size))}>
                 {busy === `test${size}` ? 'กำลังพิมพ์' : 'พิมพ์ทดสอบ'}

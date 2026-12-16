@@ -94,3 +94,18 @@ describe('machine: camera resolution', () => {
   })
 })
 
+
+describe('unrotatePoint (CHG-071)', () => {
+  it('maps a point on the turned screen back to the camera frame', async () => {
+    const { unrotatePoint } = await import('../src/shared/camera')
+    const p = { x: 0.2, y: 0.3 }
+    expect(unrotatePoint(p, 0)).toEqual(p)
+    // turned 90° clockwise: the top-left of the screen is the bottom-left of the camera frame
+    expect(unrotatePoint({ x: 0, y: 0 }, 90)).toEqual({ x: 0, y: 1 })
+    expect(unrotatePoint({ x: 0, y: 0 }, 270)).toEqual({ x: 1, y: 0 })
+    expect(unrotatePoint(p, 180).x).toBeCloseTo(0.8)
+    // turning back and forth ends where it started
+    const r90 = unrotatePoint(p, 90)
+    expect(unrotatePoint(r90, 270).x).toBeCloseTo(p.x)
+  })
+})

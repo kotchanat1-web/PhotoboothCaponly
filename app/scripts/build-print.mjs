@@ -19,6 +19,13 @@ execFileSync(
     '/warnaserror+',
     '/codepage:65001',
     '/r:System.Drawing.dll',
+    // CHG-071: paper and cutter through the Windows print schema
+    `/lib:${join(process.env.WINDIR ?? 'C:/Windows', 'Microsoft.NET/Framework64/v4.0.30319/WPF')}`,
+    '/r:System.Printing.dll',
+    '/r:ReachFramework.dll',
+    '/r:System.Xml.dll',
+    '/r:System.Xml.Linq.dll',
+    '/r:System.Core.dll',
     '/r:System.Web.Extensions.dll',
     '/r:System.Windows.Forms.dll',
     `/out:${join(out, 'PhotoboothPrint.exe')}`,

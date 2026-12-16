@@ -71,6 +71,16 @@ static class Program
                 r["devmode"] = Convert.ToBase64String(devmode);
                 return r;
             }
+            case "preset":
+            {
+                // CHG-071: 4x6 / 2x6 (cut in the middle) set from Photobooth itself, without the driver's window
+                string cut;
+                byte[] devmode = Preset.Make(printer, Bytes(req, "devmode"), Text(req, "size"), out cut);
+                var r = Paper(printer, devmode);
+                r["devmode"] = Convert.ToBase64String(devmode);
+                r["cut"] = cut;
+                return r;
+            }
             case "print":
                 new Thread(() => { if (input.ReadLine() == "cancel") cancelled = true; }) { IsBackground = true }.Start();
                 return Print(req, printer);
@@ -295,6 +305,131 @@ static class Program
         byte[] b = new UTF8Encoding(false).GetBytes(json.Serialize(o) + "\n");
         try { output.Write(b, 0, b.Length); output.Flush(); }
         catch (IOException) { } // Photobooth is gone; the job itself goes on in Windows
+    }
+}
+
+/// <summary>
+/// CHG-071: printer settings through the Windows print schema — the same choices staff make in the driver's window.
+/// Paper: the single 4x6 sheet the driver offers; cut: the driver's cutter feature (DNP: "2 inch cut").
+/// </summary>
+static class Preset
+{
+    static readonly System.Xml.Linq.XNamespace psf = "http://schemas.microsoft.com/windows/2003/08/printing/printschemaframework";
+    const string Psk = "http://schemas.microsoft.com/windows/2003/08/printing/printschemakeywords";
+
+    public static byte[] Make(string printer, byte[] devmode, string size, out string cut)
+    {
+        if (size != "4x6" && size != "2x6") throw new Exception("only 4x6 and 2x6 can be set here");
+        using (var server = new System.Printing.LocalPrintServer())
+        using (var queue = server.GetPrintQueue(printer))
+        {
+            var conv = new System.Printing.Interop.PrintTicketConverter(printer, System.Printing.Interop.PrintTicketConverter.MaxPrintSchemaVersion);
+            var start = devmode != null ? conv.ConvertDevModeToPrintTicket(devmode) : (queue.UserPrintTicket ?? queue.DefaultPrintTicket);
+            var caps = System.Xml.Linq.XDocument.Load(queue.GetPrintCapabilitiesAsXml());
+            var now = System.Xml.Linq.XDocument.Load(start.GetXmlStream());
+            var wanted = new List<System.Xml.Linq.XElement>();
+
+            // the paper: a single 6x4 sheet (not "x 2"); the one set now if it already is one
+            var paper = Feature(caps, Psk, "PageMediaSize");
+            if (paper == null) throw new Exception("the printer offers no paper sizes");
+            var sheets = paper.Elements(psf + "Option").Where(IsSingle4x6).ToList();
+            if (sheets.Count == 0) throw new Exception("the printer has no 4x6 paper");
+            string current = Chosen(now, "PageMediaSize");
+            var sheet = sheets.FirstOrDefault(o => (string)o.Attribute("name") == current)
+                ?? sheets.FirstOrDefault(o => !Local((string)o.Attribute("name")).StartsWith("PR", StringComparison.OrdinalIgnoreCase))
+                ?? sheets[0];
+            wanted.Add(Choice(paper, sheet));
+
+            // the cutter: off for 4x6, the 2 inch cut for 2x6
+            cut = null;
+            var cutter = caps.Root.Elements(psf + "Feature").FirstOrDefault(f => Local((string)f.Attribute("name")).IndexOf("CUT", StringComparison.OrdinalIgnoreCase) >= 0);
+            if (cutter != null)
+            {
+                var options = cutter.Elements(psf + "Option").ToList();
+                var two = options.FirstOrDefault(o => Local((string)o.Attribute("name")).Replace("_", "").IndexOf("2INCH", StringComparison.OrdinalIgnoreCase) >= 0);
+                var off = options.FirstOrDefault(o => Local((string)o.Attribute("name")).IndexOf("STANDARD", StringComparison.OrdinalIgnoreCase) >= 0) ?? options.FirstOrDefault(o => o != two);
+                var pick = size == "2x6" ? two : off;
+                if (pick != null)
+                {
+                    wanted.Add(Choice(cutter, pick));
+                    cut = Display(pick) ?? Local((string)pick.Attribute("name"));
+                }
+            }
+            if (size == "2x6" && cut == null) throw new Exception("no_cutter");
+
+            // borderless where the driver has the choice
+            var border = Feature(caps, Psk, "PageBorderless");
+            var none = border == null ? null : border.Elements(psf + "Option").FirstOrDefault(o => Local((string)o.Attribute("name")) == "Borderless");
+            if (none != null) wanted.Add(Choice(border, none));
+
+            var delta = new System.Xml.Linq.XDocument(new System.Xml.Linq.XElement(psf + "PrintTicket", caps.Root.Attributes().Where(a => a.IsNamespaceDeclaration || a.Name.LocalName == "version"), wanted));
+            var ms = new MemoryStream();
+            delta.Save(ms);
+            ms.Position = 0;
+            var result = queue.MergeAndValidatePrintTicket(start, new System.Printing.PrintTicket(ms)).ValidatedPrintTicket;
+            return conv.ConvertPrintTicketToDevMode(result, System.Printing.Interop.BaseDevModeType.UserDefault);
+        }
+    }
+
+    static System.Xml.Linq.XElement Feature(System.Xml.Linq.XDocument d, string ns, string local)
+    {
+        return d.Root.Elements(psf + "Feature").FirstOrDefault(f => Resolve(f, (string)f.Attribute("name")) == "{" + ns + "}" + local);
+    }
+
+    static string Chosen(System.Xml.Linq.XDocument ticket, string local)
+    {
+        var f = Feature(ticket, Psk, local);
+        var o = f == null ? null : f.Element(psf + "Option");
+        return o == null ? null : (string)o.Attribute("name");
+    }
+
+    static System.Xml.Linq.XElement Choice(System.Xml.Linq.XElement feature, System.Xml.Linq.XElement option)
+    {
+        return new System.Xml.Linq.XElement(psf + "Feature", new System.Xml.Linq.XAttribute("name", (string)feature.Attribute("name")), new System.Xml.Linq.XElement(psf + "Option", new System.Xml.Linq.XAttribute("name", (string)option.Attribute("name"))));
+    }
+
+    static bool IsSingle4x6(System.Xml.Linq.XElement option)
+    {
+        string name = (Local((string)option.Attribute("name")) + " " + (Display(option) ?? "")).Replace(" ", "").ToLowerInvariant();
+        if (name.Contains("x2")) return false; // two prints on one sheet
+        double w = Microns(option, "MediaSizeWidth"), h = Microns(option, "MediaSizeHeight");
+        double a = Math.Min(w, h), b = Math.Max(w, h);
+        return a > 98000 && a < 106000 && b > 149000 && b < 158000;
+    }
+
+    static double Microns(System.Xml.Linq.XElement option, string local)
+    {
+        foreach (var p in option.Elements(psf + "ScoredProperty"))
+        {
+            if (Resolve(p, (string)p.Attribute("name")) != "{" + Psk + "}" + local) continue;
+            var v = p.Element(psf + "Value");
+            double d;
+            if (v != null && double.TryParse(v.Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out d)) return d;
+        }
+        return 0;
+    }
+
+    static string Display(System.Xml.Linq.XElement option)
+    {
+        foreach (var p in option.Elements(psf + "Property"))
+            if (((string)p.Attribute("name") ?? "").EndsWith("DisplayName")) { var v = p.Element(psf + "Value"); if (v != null) return v.Value; }
+        return null;
+    }
+
+    static string Resolve(System.Xml.Linq.XElement at, string qname)
+    {
+        if (qname == null) return null;
+        int i = qname.IndexOf(':');
+        if (i < 0) return qname;
+        var ns = at.GetNamespaceOfPrefix(qname.Substring(0, i));
+        return ns == null ? qname : "{" + ns.NamespaceName + "}" + qname.Substring(i + 1);
+    }
+
+    static string Local(string qname)
+    {
+        if (qname == null) return "";
+        int i = qname.IndexOf(':');
+        return i < 0 ? qname : qname.Substring(i + 1);
     }
 }
 

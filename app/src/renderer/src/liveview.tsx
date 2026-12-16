@@ -247,6 +247,8 @@ function drawGuide(over: HTMLCanvasElement, live: HTMLCanvasElement, aspect: num
 }
 
 export function LiveView({ cfg, guide }: { cfg: LiveViewConfig; guide?: number }) {
+  // CHG-071: the settings window has no App to pass the camera settings on; the mounting must reach the drawing
+  setCameraConfig(cfg)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const overRef = useRef<HTMLCanvasElement>(null)
   const guideRef = useRef(guide)

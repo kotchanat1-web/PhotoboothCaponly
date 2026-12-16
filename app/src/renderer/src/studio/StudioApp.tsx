@@ -331,6 +331,9 @@ function Printer() {
                     ? `กระดาษ ${f.paper}`
                     : `กระดาษ ${f.paper} (${f.width}×${f.height} นิ้ว) ไม่ใช่ 4×6 รูปจะออกขนาดจริงอยู่กลางแผ่น`}
               </p>
+              <button disabled={busy !== null} onClick={() => void act(`auto${size}`, window.booth.studio.autoPrinter(size))}>
+                {busy === `auto${size}` ? 'กำลังตั้ง' : size === '2x6' ? 'ตั้งอัตโนมัติ (ตัดครึ่ง)' : 'ตั้งอัตโนมัติ'}
+              </button>{' '}
               <button disabled={busy !== null} onClick={() => void act(`setup${size}`, window.booth.studio.setupPrinter(size))}>
                 {busy === `setup${size}` ? 'เปิดหน้าตั้งค่าอยู่' : 'ตั้งค่า'}
               </button>{' '}

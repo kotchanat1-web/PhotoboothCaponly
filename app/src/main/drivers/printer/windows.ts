@@ -43,6 +43,7 @@ const PROBLEM: Record<string, string> = {
   needs_attention: 'ปริ้นเตอร์ต้องการให้ไปดูที่เครื่อง',
   error: 'ปริ้นเตอร์แจ้งว่ามีปัญหา ดูที่เครื่อง',
   printer_missing: 'ไม่พบปริ้นเตอร์นี้ใน Windows',
+  no_cutter: 'ปริ้นเตอร์นี้ไม่มีตัวเลือกตัดครึ่ง — ใช้ปุ่ม "ตั้งค่า" แทน',
   spooler_off: 'ระบบพิมพ์ของ Windows (Print Spooler) ปิดอยู่',
   job_deleted: 'งานถูกลบออกจากคิวพิมพ์ของ Windows',
   cancelled: 'ยกเลิกแล้ว ตรวจว่ารูปออกไปบ้างหรือยัง',
@@ -151,6 +152,33 @@ export class WindowsPrinter implements PrinterDriver {
     if (!r.changed || name !== this.saved.name) return
     this.save({ name, forms: { ...this.saved.forms, [size]: { devmode: r.devmode, paper: r.paper, width: r.width, height: r.height, ok: isPaperFor(size, r) } } })
     this.o.logger.log('info', 'printer.setup', { name, size, paper: r.paper, width: r.width, height: r.height })
+  }
+
+  /**
+   * CHG-071: 4x6 (no cut) or 2x6 (cut in the middle) set by Photobooth itself, from the 4x6 settings there are, without
+   * the driver's window. A3 stays with the driver's window (DEC-058).
+   */
+  async auto(size: '4x6' | '2x6'): Promise<void> {
+    const name = this.saved.name
+    if (!name) throw new Error('เลือกปริ้นเตอร์ก่อน')
+    const base = this.saved.forms['4x6']?.devmode
+    let r: { devmode: string; paper: string; width: number; height: number; cut: string | null }
+    try {
+      r = await this.ask({ cmd: 'preset', printer: name, size, devmode: base }, 30_000)
+    } catch (e) {
+      const m = text(e)
+      throw new Error(m === 'no_cutter' ? say(m) : m)
+    }
+    if (name !== this.saved.name) return
+    this.save({ name, forms: { ...this.saved.forms, [size]: { devmode: r.devmode, paper: r.paper, width: r.width, height: r.height, ok: isPaperFor(size, r) } } })
+    this.o.logger.log('info', 'printer.auto', { name, size, paper: r.paper, cut: r.cut })
+  }
+
+  /** CHG-071: a printer just chosen gets 4x6 and, where it can cut, 2x6 at once */
+  async autoAll(): Promise<void> {
+    for (const size of ['4x6', '2x6'] as const) {
+      await this.auto(size).catch((e) => this.o.logger.log('warn', 'printer.auto_failed', { size, error: text(e) }))
+    }
   }
 
   async test(size: PrintSize): Promise<void> {

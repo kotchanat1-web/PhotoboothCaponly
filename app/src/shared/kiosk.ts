@@ -51,6 +51,8 @@ export interface KioskSettings {
     cabinetLight: number
     everyRounds: number
   }
+  /** CHG-071: how the camera is mounted (camera.rotation): the live view is turned by this; photos by the camera's own EXIF */
+  cameraRotation: 0 | 90 | 180 | 270
   /** DEC-062: the booth window, changed at once */
   screen: { fullscreen: boolean; alwaysOnTop: boolean }
 }

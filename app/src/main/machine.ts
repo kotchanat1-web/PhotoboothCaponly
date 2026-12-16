@@ -148,6 +148,12 @@ export class BoothMachine {
     this.emit()
   }
 
+  /** CHG-071: the camera's mounting changed in the settings — the live view turns at once */
+  cameraRotationChanged(rotation: 0 | 90 | 180 | 270): void {
+    this.snap = { ...this.snap, liveView: { ...this.snap.liveView, rotation } }
+    this.emit()
+  }
+
   get snapshot(): Snapshot {
     return this.snap
   }

@@ -28,7 +28,8 @@ import { BoothShare } from './boothShare'
 import { FaceFinder, findFaces } from './edit/faces'
 import { LANDMARK_TIMEOUT_MS, LandmarkFinder, LandmarkInputs, MEDIAPIPE_FILES } from './edit/landmarks'
 import { faceToFocus } from './liveBrightness'
-import { loadImage } from '@napi-rs/canvas'
+import { createCanvas, loadImage, type Canvas, type Image } from '@napi-rs/canvas'
+import { isRotation, rotatedSize, unrotatePoint, type Rotation } from '../shared/camera'
 import { loadLooks } from './edit/looks'
 import { BoothMachine } from './machine'
 import { makeMotion } from './motion'
@@ -275,6 +276,17 @@ async function restoreCamera(cam: CameraDriver): Promise<void> {
     cameraMemory.startLearning()
   }
 }
+/** CHG-071: the frame as the screen shows it, turned `rot` degrees clockwise */
+function upright(img: Image, rot: Rotation): Image | Canvas {
+  if (!rot) return img
+  const { w, h } = rotatedSize(img.width, img.height, rot)
+  const c = createCanvas(w, h)
+  const g = c.getContext('2d')
+  g.translate(w / 2, h / 2)
+  g.rotate((rot * Math.PI) / 180)
+  g.drawImage(img, -img.width / 2, -img.height / 2)
+  return c
+}
 async function liveFrame(): Promise<Buffer> {
   if (builtin) return builtin.frame()
   const r = await net.fetch(`${digicam!.liveViewUrl}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(1500) })
@@ -290,10 +302,13 @@ function matchingLiveView(cam: CameraDriver): CameraDriver {
     prepare: builtin
       ? async () => {
           const t0 = Date.now()
+          // CHG-071: a camera mounted on its side sends the frame sideways; faces are only found upright
+          const rot = isRotation(config.camera.rotation) ? config.camera.rotation : 0
           const faces = await liveFrame()
-            .then(async (f) => findFaces(faceExe, await loadImage(f)))
+            .then(async (f) => findFaces(faceExe, upright(await loadImage(f), rot)))
             .catch(() => [])
-          const point = faceToFocus(faces)
+          const found = faceToFocus(faces)
+          const point = found && unrotatePoint(found, rot)
           await builtin.focus(point ?? undefined)
           logger.log('info', 'camera.focus', { faces: faces.length, point, ms: Date.now() - t0 })
         }
@@ -710,10 +725,12 @@ async function main(): Promise<void> {
     ipcMain.handle('studio:printer', () => windowsPrinter?.info() ?? { name: null, printers: [], error: 'ตั้งไว้ให้พิมพ์ลงไฟล์ (printer.driver)', forms: { '4x6': null, '2x6': null, a3: null } })
     ipcMain.handle('studio:printer-choose', async (_e, name: string | null) => {
       windowsPrinter?.choose(name)
+      if (name) await windowsPrinter?.autoAll()
       await studio.printerChanged()
       return windowsPrinter?.info()
     })
     const answer = (p: Promise<void> | undefined) => p?.then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e))) ?? null
+    ipcMain.handle('studio:printer-auto', (_e, size: '4x6' | '2x6') => answer(windowsPrinter?.auto(size)))
     ipcMain.handle('studio:printer-setup', (_e, size: PrintSize) => answer(windowsPrinter?.setup(size, win.getNativeWindowHandle().readBigUInt64LE().toString())))
     ipcMain.handle('studio:printer-test', (_e, size: PrintSize) => answer(windowsPrinter?.test(size)))
     ipcMain.handle('studio:switches', () => switches.info)
@@ -1105,6 +1122,7 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
       reviewSec: c.timeoutsSec.review,
       qrExpirySec: c.payment.qrExpirySec,
       motion: c.motion.enabled,
+      cameraRotation: c.camera.rotation as 0 | 90 | 180 | 270,
       edit: { smooth: c.edit.smooth, blemish: c.edit.blemish, customerChooses: c.edit.boothStep, ...c.edit.beauty },
       relay: {
         driver: c.relay.driver,
@@ -1143,7 +1161,7 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
         boothStep: s.edit.customerChooses === true,
         beauty: { slim: n(s.edit.slim), eyes: n(s.edit.eyes), makeup: n(s.edit.makeup), tone: n(s.edit.tone) }
       },
-      camera: { powerCycle: { everyRounds: n(ch.everyRounds) } },
+      camera: { powerCycle: { everyRounds: n(ch.everyRounds) }, ...(isRotation(n(s.cameraRotation)) ? { rotation: n(s.cameraRotation) } : {}) },
       window: { fullscreen: s.screen.fullscreen === true, alwaysOnTop: s.screen.alwaysOnTop === true },
       relay: {
         driver: ch.driver,
@@ -1161,6 +1179,12 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
     config.edit.beauty = { slim: n(s.edit.slim), eyes: n(s.edit.eyes), makeup: n(s.edit.makeup), tone: n(s.edit.tone) }
     editor.setBeauty(config.edit.beauty)
     machine.eventEditChanged()
+    // CHG-071: the live view turns at once
+    const rot = n(s.cameraRotation)
+    if (isRotation(rot) && rot !== config.camera.rotation) {
+      config.camera.rotation = rot
+      machine.cameraRotationChanged(rot)
+    }
     // DEC-062: full screen and always in front change at once
     config.window.fullscreen = s.screen.fullscreen === true
     config.window.alwaysOnTop = s.screen.alwaysOnTop === true
@@ -1207,10 +1231,12 @@ function kioskStaff(win: BrowserWindow, machine: BoothMachine, loadInto: (w: Bro
   const noPrinter = { name: null, printers: [], error: 'ตั้งไว้ให้พิมพ์ลงไฟล์ (printer.driver)', forms: { '4x6': null, '2x6': null, a3: null } }
   const answer = (p: Promise<void> | undefined) => p?.then(() => null, errorText) ?? null
   ipcMain.handle('settings:printer', () => windowsPrinter?.info() ?? noPrinter)
-  ipcMain.handle('settings:printer-choose', (_e, name: string | null) => {
+  ipcMain.handle('settings:printer-choose', async (_e, name: string | null) => {
     windowsPrinter?.choose(name)
+    if (name) await windowsPrinter?.autoAll()
     return windowsPrinter?.info() ?? noPrinter
   })
+  ipcMain.handle('settings:printer-auto', (_e, size: '4x6' | '2x6') => answer(windowsPrinter?.auto(size)))
   ipcMain.handle('settings:printer-setup', (_e, size: PrintSize) => answer(windowsPrinter?.setup(size, owner().getNativeWindowHandle().readBigUInt64LE().toString())))
   ipcMain.handle('settings:printer-test', (_e, size: PrintSize) => answer(windowsPrinter?.test(size)))
   ipcMain.handle('settings:switches', () => switches.info)

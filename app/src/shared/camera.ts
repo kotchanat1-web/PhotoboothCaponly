@@ -26,6 +26,23 @@ export function isRotation(v: unknown): v is Rotation {
   return v === 0 || v === 90 || v === 180 || v === 270
 }
 
+/**
+ * CHG-071: a point (parts 0..1) in a frame turned `rot` degrees clockwise (what the screen shows) → the same point
+ * in the frame as the camera sends it (what the camera focuses on).
+ */
+export function unrotatePoint(p: { x: number; y: number }, rot: Rotation): { x: number; y: number } {
+  switch (rot) {
+    case 90:
+      return { x: p.y, y: 1 - p.x }
+    case 180:
+      return { x: 1 - p.x, y: 1 - p.y }
+    case 270:
+      return { x: 1 - p.y, y: p.x }
+    default:
+      return p
+  }
+}
+
 /** Size of a frame after rotating it by `rot` degrees. */
 export function rotatedSize(w: number, h: number, rot: Rotation): { w: number; h: number } {
   return rot === 90 || rot === 270 ? { w: h, h: w } : { w, h }

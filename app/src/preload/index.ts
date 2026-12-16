@@ -37,6 +37,7 @@ const api = {
     choosePrinter: (name: string | null): Promise<PrinterInfo> => ipcRenderer.invoke('studio:printer-choose', name),
     /** both answer with an error text, or null when it worked; setup resolves when the driver's window is closed */
     setupPrinter: (size: PrintSize): Promise<string | null> => ipcRenderer.invoke('studio:printer-setup', size),
+    autoPrinter: (size: '4x6' | '2x6'): Promise<string | null> => ipcRenderer.invoke('studio:printer-auto', size),
     testPrint: (size: PrintSize): Promise<string | null> => ipcRenderer.invoke('studio:printer-test', size),
     switches: (): Promise<SwitchInfo> => ipcRenderer.invoke('studio:switches'),
     /** answers with an error text, or null when it worked; reset resolves when the power is back */
@@ -100,6 +101,7 @@ const api = {
     printer: (): Promise<PrinterInfo> => ipcRenderer.invoke('settings:printer'),
     choosePrinter: (name: string | null): Promise<PrinterInfo> => ipcRenderer.invoke('settings:printer-choose', name),
     setupPrinter: (size: PrintSize): Promise<string | null> => ipcRenderer.invoke('settings:printer-setup', size),
+    autoPrinter: (size: '4x6' | '2x6'): Promise<string | null> => ipcRenderer.invoke('settings:printer-auto', size),
     testPrint: (size: PrintSize): Promise<string | null> => ipcRenderer.invoke('settings:printer-test', size),
     switches: (): Promise<SwitchInfo> => ipcRenderer.invoke('settings:switches'),
     setSwitch: (channel: number, action: SwitchAction): Promise<string | null> => ipcRenderer.invoke('settings:switch-set', channel, action),
