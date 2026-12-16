@@ -367,8 +367,29 @@ static class Preset
             delta.Save(ms);
             ms.Position = 0;
             var result = queue.MergeAndValidatePrintTicket(start, new System.Printing.PrintTicket(ms)).ValidatedPrintTicket;
-            return conv.ConvertPrintTicketToDevMode(result, System.Printing.Interop.BaseDevModeType.UserDefault);
+            byte[] made = conv.ConvertPrintTicketToDevMode(result, System.Printing.Interop.BaseDevModeType.UserDefault);
+            if (cut != null && !DnpCut(queue.QueueDriver.Name, made, size == "2x6")) cut += " (no DNP switch)";
+            return made;
         }
+    }
+
+    /// <summary>
+    /// The DS-RX1 driver (1.1.1.0) cuts only when its own plug-in settings say so too: the last number of its private block
+    /// ("MSFT", 124 bytes, version 4), which its window sets when staff press OK and the print schema never touches.
+    /// Found by comparing the settings before and after OK; the printer cut once this was 1.
+    /// </summary>
+    static bool DnpCut(string driver, byte[] devmode, bool on)
+    {
+        if (driver == null || !driver.StartsWith("DS-RX1", StringComparison.OrdinalIgnoreCase)) return true; // other printers: the schema is enough
+        int size = BitConverter.ToUInt16(devmode, 68), extra = BitConverter.ToUInt16(devmode, 70);
+        for (int o = size; o + 12 <= size + extra && o + 12 <= devmode.Length; o += 4)
+        {
+            int len = BitConverter.ToInt32(devmode, o);
+            if (len != 124 || o + len > devmode.Length || Encoding.ASCII.GetString(devmode, o + 4, 4) != "TFSM" || BitConverter.ToInt32(devmode, o + 8) != 4) continue;
+            BitConverter.GetBytes(on ? 1 : 0).CopyTo(devmode, o + len - 4);
+            return true;
+        }
+        return false;
     }
 
     static System.Xml.Linq.XElement Feature(System.Xml.Linq.XDocument d, string ns, string local)
