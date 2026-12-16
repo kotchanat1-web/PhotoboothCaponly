@@ -123,8 +123,26 @@ static class Program
 
     static void OnConnected(ICameraDevice c)
     {
+        // CHG-070: through Windows a Canon calls itself after the Windows driver ("MTP USB Device"); ask the camera for its model
+        var canon = c as CameraControl.Devices.Canon.CanonSDKBase;
+        if (canon != null && canon.Camera != null)
+        {
+            try
+            {
+                string model = canon.Camera.ProductName;
+                if (!string.IsNullOrEmpty(model)) c.DeviceName = model.Trim();
+            }
+            catch (Exception e) { LogLine("error", "camera model: " + e.Message); }
+        }
         try { c.CaptureInSdRam = folder == null; }
         catch (Exception e) { LogLine("error", "where to save photos: " + e.Message); }
+        // CHG-070: a Canon told to save on its card only says nothing about the new photo (seen with an EOS 550D);
+        // to the card and to this PC at once is what Event mode needs, and then the photo arrives like in the booth
+        if (canon != null && canon.Camera != null && folder != null)
+        {
+            try { canon.Camera.SavePicturesToHostAndCamera(Path.GetTempPath()); }
+            catch (Exception e) { LogLine("error", "save to card and PC: " + e.Message); }
+        }
         LogLine("info", "camera connected: " + c.DeviceName);
     }
 

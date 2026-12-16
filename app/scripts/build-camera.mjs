@@ -37,6 +37,7 @@ execFileSync(
     `/lib:${join(net, 'WPF')}`,
     `/r:${join(out, 'CameraControl.Devices.dll')}`,
     `/r:${join(out, 'PortableDeviceLib.dll')}`,
+    `/r:${join(out, 'Canon.Eos.Framework.dll')}`, // CHG-070: the Canon model name
     '/r:WindowsBase.dll',
     '/r:PresentationCore.dll',
     '/r:System.Web.Extensions.dll',
